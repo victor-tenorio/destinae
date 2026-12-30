@@ -8,6 +8,7 @@ import {
   Type,
 } from '@google/genai';
 import {
+  type AgentProvider,
   type AgentActionRecord,
   type AgentTurnResponse,
   type DisposalOptionsResult,
@@ -23,8 +24,10 @@ import { getRecifeEcoStationsData } from './recifeData.ts';
 import {
   checkDisposalOptionsService,
   classifyMaterialCategory,
+  evaluateDisposalOptions,
   validateStrategyAgainstRules,
 } from './recifeRules.ts';
+import { normalizeText } from './recifeData.ts';
 import {
   createUserPlan,
   getStorageProviderLabel,
@@ -296,6 +299,14 @@ export const BORA_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   },
 ];
 
+export function getAgentProvider(): AgentProvider {
+  const provider = process.env.AGENT_PROVIDER?.trim().toLowerCase() || 'local';
+  if (provider !== 'local' && provider !== 'gemini') {
+    throw new Error(`AGENT_PROVIDER inválido: "${provider}". Use "local" ou "gemini".`);
+  }
+  return provider;
+}
+
 function getGenAIClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -429,6 +440,323 @@ export interface AgentRequestPayload {
   history?: Array<{ role: 'user' | 'model'; text: string }>;
 }
 
+export interface LocalAgentDecision {
+  materials: MaterialItem[];
+  estimatedVolumeM3: number;
+  neighborhood: string;
+  transportAvailable: boolean;
+  origin: string;
+  monthlyVolumeAlreadyCollectedM3: number;
+  options: DisposalOptionsResult;
+  strategy: DisposalStrategy;
+  destination: PlanDestination;
+  officialServiceUrl: string;
+  canCreatePlan: boolean;
+}
+
+const LOCAL_MATERIALS: Array<{ name: string; category: MaterialItem['category']; terms: RegExp }> = [
+  { name: 'Resíduo hospitalar / de saúde', category: 'hospitalar', terms: /hospital|seringa|agulha|medicament|farmac|infectant|biolog|curativo|clinica|laborator|saude|rss/ },
+  { name: 'Resíduo industrial ou perigoso', category: 'industrial_perigoso', terms: /industrial|quimic|amianto|toxico|inflamavel|solvente|oleo lubrificante|bateria automotiva|radiativo|perigoso|veneno|agrotox|tinta industrial/ },
+  { name: 'Equipamento eletroeletrônico', category: 'eletroeletronico', terms: /eletronic|eletroeletron|computador|notebook|celular|smartphone|tablet|impressora|monitor|teclado|mouse|placa mae|pilha|bateria|carregador|roteador|tv lcd|televisao|televisor/ },
+  { name: 'Eletrodoméstico volumoso', category: 'eletrodomestico', terms: /geladeira|fogao|maquina de lavar|tanquinho|freezer|micro ondas|microondas|ar condicionado|eletrodomestico/ },
+  { name: 'Móveis e volumosos', category: 'movel_volumoso', terms: /sofa|colchao|cama|guarda roupa|armario|mesa|cadeira|estante|rack|poltrona|movel|moveis|volumoso|berco|escrivaninha|comoda/ },
+  { name: 'Resíduos de pequena obra', category: 'entulho_pequena_obra', terms: /entulho|reforma|obra|tijolo|cimento|ceramica|azulejo|gesso|metralha|construcao|concreto|madeira de obra|telha|brita|areia/ },
+  { name: 'Restos de poda', category: 'poda_verde', terms: /poda|galho|folha|arvore|jardim|grama|tronco|verde/ },
+  { name: 'Recicláveis secos', category: 'reciclavel_comum', terms: /papelao|papel|plastico|garrafa pet|vidro|lata|aluminio|metal|reciclavel/ },
+];
+
+const LOCAL_NEIGHBORHOODS = [
+  'Boa Viagem', 'Santo Amaro', 'São José', 'Iputinga', 'Imbiribeira',
+  'Campo Grande', 'Nova Descoberta', 'Casa Forte', 'Casa Amarela',
+  'Boa Vista', 'Pina', 'Graças', 'Madalena', 'Várzea', 'Afogados',
+  'Torre', 'Espinheiro',
+];
+
+function inferTransportAvailability(message: string): boolean | undefined {
+  const text = normalizeText(message);
+  if (
+    /nao (tenho|possuo) (transporte|carro|veiculo)|sem (transporte|carro|veiculo)|transporte indisponivel|fiquei sem (transporte|carro|veiculo)|perdi (o )?transporte/.test(
+      text
+    )
+  ) {
+    return false;
+  }
+  if (/tenho (transporte|carro|veiculo)|transporte disponivel|carro disponivel|posso levar/.test(text)) {
+    return true;
+  }
+  return undefined;
+}
+
+function extractLocalMaterials(message: string): MaterialItem[] {
+  const text = normalizeText(message);
+  const materials = LOCAL_MATERIALS
+    .filter((candidate) => candidate.terms.test(text))
+    .map((candidate) => ({
+      name: candidate.name,
+      category: classifyMaterialCategory(candidate.name, candidate.category),
+    }));
+  return materials.length > 0
+    ? materials
+    : [{ name: 'Material não identificado pela descrição', category: 'desconhecido' }];
+}
+
+export function buildLocalAgentDecision(
+  payload: AgentRequestPayload,
+  dataset: Awaited<ReturnType<typeof getRecifeEcoStationsData>>
+): LocalAgentDecision {
+  const text = normalizeText(payload.message);
+  const materials = extractLocalMaterials(payload.message);
+  const volumeMatch = payload.message.match(
+    /(\d+(?:[.,]\d+)?)\s*(?:m(?:³|3)|metros?\s+c[uú]bicos?)/i
+  );
+  const volumeFromMessage = volumeMatch ? Number(volumeMatch[1].replace(',', '.')) : 0;
+  const neighborhood =
+    payload.neighborhood?.trim() ||
+    LOCAL_NEIGHBORHOODS.find((name) => text.includes(normalizeText(name))) ||
+    'Recife';
+  const transportAvailable =
+    typeof payload.transportAvailable === 'boolean'
+      ? payload.transportAvailable
+      : inferTransportAvailability(payload.message) ?? false;
+  const origin =
+    payload.origin?.trim() ||
+    (/via publica|calcada|terreno baldio|abandonado/.test(text)
+      ? 'via_publica'
+      : /hospital|clinica/.test(text)
+        ? 'hospital'
+        : /industria|fabrica|grande gerador/.test(text)
+          ? 'industria'
+          : 'residencial');
+  const estimatedVolumeM3 =
+    typeof payload.estimatedVolumeM3 === 'number' &&
+    Number.isFinite(payload.estimatedVolumeM3) &&
+    payload.estimatedVolumeM3 >= 0
+      ? payload.estimatedVolumeM3
+      : volumeFromMessage;
+  const monthlyVolumeAlreadyCollectedM3 =
+    typeof payload.monthlyVolumeAlreadyCollectedM3 === 'number' &&
+    Number.isFinite(payload.monthlyVolumeAlreadyCollectedM3)
+      ? payload.monthlyVolumeAlreadyCollectedM3
+      : 0;
+  const input = {
+    materials,
+    estimatedVolumeM3,
+    neighborhood,
+    transportAvailable,
+    origin,
+    monthlyVolumeAlreadyCollectedM3,
+  };
+  const options = evaluateDisposalOptions(input, dataset);
+  let strategy = options.recommendedStrategies[0] || 'OFFICIAL_GUIDANCE_REQUIRED';
+
+  if (strategy === 'ECO_STATION' && !transportAvailable) {
+    strategy = options.eligibleForHomeCollection
+      ? 'HOME_COLLECTION'
+      : 'OFFICIAL_GUIDANCE_REQUIRED';
+  }
+  if (!validateStrategyAgainstRules(strategy, input, dataset).valid) {
+    strategy = 'OFFICIAL_GUIDANCE_REQUIRED';
+  }
+  const destination = resolveDestination(strategy, undefined, undefined, options);
+  const canCreatePlan =
+    estimatedVolumeM3 > 0 && materials.some((material) => material.category !== 'desconhecido');
+
+  return {
+    ...input,
+    options,
+    strategy,
+    destination: destination.destination,
+    officialServiceUrl: destination.officialServiceUrl,
+    canCreatePlan,
+  };
+}
+
+function localPlanTasks(strategy: DisposalStrategy): Array<{
+  title: string;
+  description: string;
+  status: 'PENDING';
+}> {
+  if (strategy === 'ECO_STATION') {
+    return [
+      {
+        title: 'Separar os materiais aceitos',
+        description: 'Confira as categorias aceitas e o limite de 1 m³ por dia.',
+        status: 'PENDING',
+      },
+      {
+        title: 'Levar à Ecoestação indicada',
+        description: 'A entrega depende de transporte próprio; confirme horário e funcionamento antes de sair.',
+        status: 'PENDING',
+      },
+    ];
+  }
+  if (strategy === 'HOME_COLLECTION') {
+    return [
+      {
+        title: 'Solicitar avaliação da coleta domiciliar',
+        description: 'Use o portal oficial da EMLURB ou a Central 156; este plano não realiza agendamento.',
+        status: 'PENDING',
+      },
+    ];
+  }
+  return [
+    {
+      title: 'Confirmar a destinação com a Central 156',
+      description: 'Não descarte os materiais em canal comum antes da orientação oficial.',
+      status: 'PENDING',
+    },
+  ];
+}
+
+async function runLocalAgentTurn(
+  ctx: StorageContext,
+  payload: AgentRequestPayload
+): Promise<AgentTurnResponse> {
+  const dataset = await getRecifeEcoStationsData();
+  let decision = buildLocalAgentDecision(payload, dataset);
+  const storageProvider = getStorageProviderLabel(ctx);
+  const existing = payload.activePlanId
+    ? await getUserPlan(ctx, payload.activePlanId)
+    : null;
+  if (existing) {
+    decision = buildLocalAgentDecision(
+      {
+        ...payload,
+        neighborhood: existing.neighborhood,
+        estimatedVolumeM3: existing.estimatedVolumeM3,
+        transportAvailable:
+          typeof payload.transportAvailable === 'boolean'
+            ? payload.transportAvailable
+            : inferTransportAvailability(payload.message) ?? existing.transportAvailable,
+        origin: existing.origin,
+        monthlyVolumeAlreadyCollectedM3: payload.monthlyVolumeAlreadyCollectedM3 ?? 0,
+        message: `${existing.materials.map((material) => material.name).join(' ')} ${payload.message}`,
+      },
+      dataset
+    );
+  }
+  const analysisAction = await logAgentAction(ctx, {
+    planId: payload.activePlanId || 'none',
+    toolName: 'local_analysis',
+    status: 'success',
+    resultSummary: 'Regras municipais aplicadas por provedor local determinístico; nenhum modelo Gemini foi chamado.',
+    dataSource: 'Agente local (regras determinísticas)',
+    planVersion: 0,
+  });
+  const checkAction = await logAgentAction(ctx, {
+    planId: payload.activePlanId || 'none',
+    toolName: 'check_disposal_options',
+    status: 'success',
+    resultSummary: `Regras avaliadas para ${decision.neighborhood} (${decision.estimatedVolumeM3} m³); estratégia sugerida: ${decision.strategy}.`,
+    dataSource: decision.options.dataSource,
+    planVersion: 0,
+  });
+  const turnActions = [analysisAction, checkAction];
+  let activePlan: DisposalPlan | null = null;
+  let strategyDiff: StrategyDiff | null = null;
+  let reply: string;
+
+  if (payload.activePlanId) {
+    if (existing) {
+      const updated = await updateUserPlan(ctx, {
+        planId: existing.id,
+        changeReason: payload.message.slice(0, 300),
+        transportAvailable: decision.transportAvailable,
+        strategy: decision.strategy,
+        destination: decision.destination,
+        officialServiceUrl: decision.officialServiceUrl,
+        reason: `Plano reavaliado pelo agente local conforme as regras municipais: ${decision.options.applicableRules.join(' ')}`,
+        updatedTasks: existing.tasks.map((task) => ({
+          title: task.title,
+          description: task.description,
+          status: task.status,
+        })),
+        status: 'REPLANNED',
+      });
+      activePlan = updated.plan;
+      if (updated.previousStrategy !== updated.plan.strategy) {
+        strategyDiff = {
+          previousStrategy: updated.previousStrategy,
+          newStrategy: updated.plan.strategy,
+          previousVersion: updated.previousVersion,
+          newVersion: updated.plan.version,
+          previousDestinationName: updated.previousDestinationName,
+          newDestinationName: updated.plan.destination.name,
+          changeReason: payload.message.slice(0, 300),
+        };
+      }
+      turnActions.push(await logAgentAction(ctx, {
+        planId: updated.plan.id,
+        toolName: 'update_disposal_plan',
+        status: 'success',
+        resultSummary: `Plano ${updated.plan.id} reavaliado pelo agente local (v${updated.plan.version}).`,
+        dataSource: decision.options.dataSource,
+        planVersion: updated.plan.version,
+      }));
+      reply = `Reavaliei o plano ${updated.plan.id} com o agente local determinístico e as regras de descarte do Recife. A estratégia atual é ${updated.plan.strategy} (${updated.plan.destination.name}). Nenhum agendamento municipal foi realizado.`;
+    } else {
+      reply = 'Não encontrei esse plano nesta sessão local. Recarregue a lista ou inicie uma nova consulta.';
+    }
+  } else if (decision.canCreatePlan) {
+    activePlan = await createUserPlan(ctx, {
+      neighborhood: decision.neighborhood,
+      materials: decision.materials,
+      estimatedVolumeM3: decision.estimatedVolumeM3,
+      transportAvailable: decision.transportAvailable,
+      origin: decision.origin,
+      strategy: decision.strategy,
+      destination: decision.destination,
+      officialServiceUrl: decision.officialServiceUrl,
+      reason: `Plano determinístico baseado nas regras municipais: ${decision.options.applicableRules.join(' ')}`,
+      tasks: localPlanTasks(decision.strategy),
+    });
+    turnActions.push(await logAgentAction(ctx, {
+      planId: activePlan.id,
+      toolName: 'create_disposal_plan',
+      status: 'success',
+      resultSummary: `Plano ${activePlan.id} criado pelo agente local (v${activePlan.version}); nenhum serviço municipal foi agendado.`,
+      dataSource: decision.options.dataSource,
+      planVersion: activePlan.version,
+    }));
+    reply = `Apliquei as regras com o agente local determinístico e criei o plano ${activePlan.id}. Estratégia: ${activePlan.strategy} — ${activePlan.destination.name}. Este registro não é um agendamento nem um protocolo municipal.`;
+  } else {
+    const unknownMaterial = decision.materials.every(
+      (material) => material.category === 'desconhecido'
+    );
+    reply = payload.image
+      ? 'O agente local não analisa fotografias. Descreva os materiais e informe o volume aproximado em m³ para que eu possa montar um plano com segurança.'
+      : unknownMaterial
+        ? 'Não consegui identificar os materiais pela descrição. Informe quais são os resíduos para que eu possa verificar as regras sem adivinhar.'
+        : 'Ainda não tenho dados suficientes para montar um plano. Informe o volume aproximado em m³.';
+  }
+
+  if (payload.image) {
+    reply += ' A imagem foi ignorada; nenhuma análise Gemini foi executada.';
+  }
+  const [allPlans, allActions] = await Promise.all([
+    listUserPlans(ctx),
+    listUserAgentActions(ctx),
+  ]);
+  const mergedActions = new Map<string, AgentActionRecord>();
+  for (const action of [...turnActions, ...allActions]) {
+    mergedActions.set(action.id, action);
+  }
+
+  return {
+    agentProvider: 'local',
+    reply,
+    activePlan: activePlan || allPlans[0] || null,
+    allPlans,
+    actions: Array.from(mergedActions.values())
+      .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+      .slice(0, 60),
+    lastOptions: decision.options,
+    strategyDiff,
+    storageProvider: getStorageProviderLabel(ctx),
+    dataSource: decision.options.dataSource,
+  };
+}
+
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export const BORA_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
@@ -516,6 +844,10 @@ export async function runBoraAgentTurn(
   ctx: StorageContext,
   payload: AgentRequestPayload
 ): Promise<AgentTurnResponse> {
+  const agentProvider = getAgentProvider();
+  if (agentProvider === 'local') {
+    return runLocalAgentTurn(ctx, payload);
+  }
   const ai = getGenAIClient();
   const storageProvider = getStorageProviderLabel(ctx);
   const turnActions: AgentActionRecord[] = [];
@@ -995,13 +1327,14 @@ export async function runBoraAgentTurn(
     .slice(0, 60);
 
   return {
+    agentProvider: 'gemini',
     reply: finalReply,
     activePlan: activePlan || allPlans[0] || null,
     allPlans,
     actions,
     lastOptions,
     strategyDiff,
-    storageProvider,
+    storageProvider: getStorageProviderLabel(ctx),
     dataSource: lastDataSource,
   };
 }

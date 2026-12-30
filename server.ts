@@ -1,9 +1,8 @@
-import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { type AgentRequestPayload, runBoraAgentTurn } from './server/agent.ts';
+import { getAgentProvider, type AgentRequestPayload, runBoraAgentTurn } from './server/agent.ts';
 import { computeUrbanImpact } from './server/impact.ts';
 import { getRecifeEcoStationsData } from './server/recifeData.ts';
 import {
@@ -21,14 +20,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 function loadProjectId(): string | null {
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(cfgPath)) return null;
-    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as { projectId?: string };
-    return parsed.projectId && parsed.projectId !== 'remixed-project-id' ? parsed.projectId : null;
-  } catch {
-    return null;
-  }
+  return process.env.FIREBASE_PROJECT_ID?.trim() || null;
 }
 
 function decodeFirebaseJwtUserId(token: string, expectedProjectId: string | null): string | null {
@@ -117,6 +109,7 @@ async function startServer() {
       const impact = computeUrbanImpact(plans, storageProvider);
 
       res.json({
+        agentProvider: getAgentProvider(),
         plans,
         actions,
         impact,

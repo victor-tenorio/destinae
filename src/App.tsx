@@ -17,13 +17,12 @@ import {
 import {
   auth,
   db,
-  handleFirestoreError,
   isFirebaseConfigured,
-  OperationType,
   signInWithGoogle,
   signOutUser,
 } from './lib/firebase';
 import {
+  AgentProvider,
   AgentActionRecord,
   CATEGORY_LABELS,
   DisposalOptionsResult,
@@ -103,6 +102,7 @@ function BoraRecifeApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [agentProvider, setAgentProvider] = useState<AgentProvider>('local');
 
   const [plans, setPlans] = useState<DisposalPlan[]>([]);
   const [activePlan, setActivePlan] = useState<DisposalPlan | null>(null);
@@ -123,6 +123,10 @@ function BoraRecifeApp() {
 
   // Firebase Auth listener
   useEffect(() => {
+    if (!auth) {
+      setAuthReady(true);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, (current) => {
       setUser(current);
       setAuthReady(true);
@@ -140,6 +144,7 @@ function BoraRecifeApp() {
       setEcoStations(state.ecoStations);
       setDataSource(state.dataSource);
       setStorageProvider(state.storageProvider);
+      setAgentProvider(state.agentProvider);
       setActivePlan((prev) => {
         if (prev) {
           const updated = state.plans.find((p) => p.id === prev.id);
@@ -160,7 +165,7 @@ function BoraRecifeApp() {
   // Real-time Firestore listener when user is authenticated with Firebase Auth
   const uid = user?.uid;
   useEffect(() => {
-    if (!authReady || !uid || !isFirebaseConfigured) return;
+    if (!authReady || !uid || !isFirebaseConfigured || !db) return;
 
     const plansQuery = query(
       collection(db, 'disposalPlans'),
@@ -195,7 +200,9 @@ function BoraRecifeApp() {
         });
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'disposalPlans');
+        console.warn('Firestore de planos indisponível; mantendo armazenamento local.', err);
+        setStorageProvider('Arquivo local (JSON)');
+        void loadState();
       }
     );
 
@@ -220,7 +227,9 @@ function BoraRecifeApp() {
         setActions(syncedActions);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'agentActions');
+        console.warn('Firestore de ações indisponível; mantendo armazenamento local.', err);
+        setStorageProvider('Arquivo local (JSON)');
+        void loadState();
       }
     );
 
@@ -275,6 +284,7 @@ function BoraRecifeApp() {
       setLastOptions(res.lastOptions);
       setStrategyDiff(res.strategyDiff);
       setStorageProvider(res.storageProvider);
+      setAgentProvider(res.agentProvider);
       setDataSource(res.dataSource);
       setImpact(res.impact);
       setHistory((prev) => [
@@ -308,6 +318,7 @@ function BoraRecifeApp() {
       setLastOptions(res.lastOptions);
       setStrategyDiff(res.strategyDiff);
       setStorageProvider(res.storageProvider);
+      setAgentProvider(res.agentProvider);
       setDataSource(res.dataSource);
       setImpact(res.impact);
       setHistory((prev) => [
@@ -376,6 +387,9 @@ function BoraRecifeApp() {
             <Waves className="w-5 h-5 text-[#166534] shrink-0" />
             <span>RECAP</span>
           </button>
+          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-900 sm:px-2.5 sm:text-[10px]">
+            Demo · {agentProvider === 'local' ? 'Local' : 'Gemini'}
+          </span>
 
           {/* Zone 2: Clean single-line text nav links */}
           <nav
@@ -417,7 +431,7 @@ function BoraRecifeApp() {
                 </span>
                 <LogOut className="w-3.5 h-3.5 text-slate-500" />
               </button>
-            ) : (
+            ) : isFirebaseConfigured ? (
               <button
                 type="button"
                 onClick={handleSignIn}
@@ -427,7 +441,7 @@ function BoraRecifeApp() {
                 <LogIn className="w-3.5 h-3.5" />
                 Entrar com Google
               </button>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -481,6 +495,7 @@ function BoraRecifeApp() {
                 ecoStations={ecoStations}
                 dataSource={dataSource}
                 storageProvider={storageProvider}
+                agentProvider={agentProvider}
                 onSubmit={handleIntakeSubmit}
               />
             )}
