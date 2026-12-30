@@ -8,6 +8,8 @@ export type PlanStatus = 'ACTIVE' | 'REPLANNED' | 'COMPLETED_SELF_DECLARED';
 
 export type TaskStatus = 'PENDING' | 'DONE';
 
+export type AgentProvider = 'local' | 'gemini';
+
 export type MaterialCategory =
   | 'movel_volumoso'
   | 'entulho_pequena_obra'
@@ -72,6 +74,7 @@ export interface DisposalPlan {
 }
 
 export type AgentToolName =
+  | 'local_analysis'
   | 'gemini_analysis'
   | 'check_disposal_options'
   | 'create_disposal_plan'
@@ -144,6 +147,7 @@ export interface StrategyDiff {
 }
 
 export interface AgentTurnResponse {
+  agentProvider: AgentProvider;
   reply: string;
   activePlan: DisposalPlan | null;
   allPlans: DisposalPlan[];

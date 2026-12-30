@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { EcoStationLocation, OFFICIAL_RECIFE_URLS } from '../types/bora';
+import { AgentProvider } from '../types/bora';
 
 export const DEMO_SCENARIO_TEXT =
   'Moro no Pina, em Recife. Tenho um sofá velho e resíduos de uma pequena reforma que fiz na minha residência. O volume total estimado é de 0,8 m³. Tenho transporte disponível e ainda não utilizei a coleta de volumosos neste mês. Quero descartar tudo corretamente. Resolva isso para mim e registre meu plano.';
@@ -52,6 +53,7 @@ interface IntakeViewProps {
   ecoStations: EcoStationLocation[];
   dataSource: string;
   storageProvider: string;
+  agentProvider: AgentProvider;
   onSubmit: (data: IntakeSubmitData) => Promise<void>;
 }
 
@@ -61,6 +63,7 @@ export const IntakeView: React.FC<IntakeViewProps> = ({
   ecoStations,
   dataSource,
   storageProvider,
+  agentProvider,
   onSubmit,
 }) => {
   const [message, setMessage] = useState('');
@@ -247,8 +250,9 @@ export const IntakeView: React.FC<IntakeViewProps> = ({
             />
           </div>
 
-          {/* Photo Upload (Multimodal Gemini) */}
-          <div className="space-y-2">
+          {/* Gemini-only image analysis */}
+          {agentProvider === 'gemini' ? (
+            <div className="space-y-2">
             <span className="block text-sm font-semibold text-[#0B2545]">
               Fotografia dos materiais (opcional — análise multimodal)
             </span>
@@ -274,7 +278,6 @@ export const IntakeView: React.FC<IntakeViewProps> = ({
                 A imagem é analisada em memória pelo Gemini para estimar materiais e não é gravada no banco de dados.
               </p>
             </div>
-
             {fileError && (
               <p className="text-xs text-red-700 font-medium" role="alert">
                 {fileError}
@@ -309,6 +312,11 @@ export const IntakeView: React.FC<IntakeViewProps> = ({
               </div>
             )}
           </div>
+          ) : (
+            <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-600">
+              O agente local usa regras determinísticas e não analisa fotografias. Descreva os materiais em texto.
+            </p>
+          )}
 
           {/* Optional Structured Context Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-slate-100">

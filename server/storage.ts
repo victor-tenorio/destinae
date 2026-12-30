@@ -19,18 +19,22 @@ interface FirebaseAppletConfig {
 }
 
 function loadFirebaseConfig(): FirebaseAppletConfig | null {
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(cfgPath)) return null;
-    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as Partial<FirebaseAppletConfig>;
-    if (!raw.projectId || raw.projectId === 'remixed-project-id') return null;
-    return {
-      projectId: raw.projectId,
-      firestoreDatabaseId: raw.firestoreDatabaseId || '(default)',
-    };
-  } catch {
-    return null;
-  }
+  const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+  if (!projectId) return null;
+  return {
+    projectId,
+    firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID?.trim() || '(default)',
+  };
+}
+
+let firebaseAvailable = true;
+
+function markFirestoreUnavailable(operation: string, error: unknown): void {
+  firebaseAvailable = false;
+  console.warn(
+    `[storage] Firestore ${operation} indisponível; usando armazenamento JSON local.`,
+    error instanceof Error ? error.message : String(error)
+  );
 }
 
 export interface StorageContext {
@@ -124,42 +128,43 @@ function decodeFsDoc<T>(docObj: { fields?: Record<string, FsValue> }): T {
 }
 
 // ---------- Local Session-Isolated JSON File Store (Honest Fallback when unauthenticated) ----------
-const DATA_DIR = path.resolve(process.cwd(), '.data');
-const STORE_FILE = path.resolve(DATA_DIR, 'bora-recife-store.json');
-
 interface JsonStoreSchema {
   disposalPlans: DisposalPlan[];
   agentActions: AgentActionRecord[];
 }
 
+function getStorePaths(): { dataDir: string; storeFile: string } {
+  const dataDir = path.resolve(process.env.BORARECIFE_DATA_DIR || path.resolve(process.cwd(), '.data'));
+  return { dataDir, storeFile: path.resolve(dataDir, 'bora-recife-store.json') };
+}
+
 function readJsonStore(): JsonStoreSchema {
-  try {
-    if (!STORE_FILE.startsWith(DATA_DIR + path.sep)) {
-      throw new Error('Invalid store path');
-    }
-    if (!fs.existsSync(STORE_FILE)) {
-      return { disposalPlans: [], agentActions: [] };
-    }
-    const parsed = JSON.parse(fs.readFileSync(STORE_FILE, 'utf-8')) as Partial<JsonStoreSchema>;
-    return {
-      disposalPlans: Array.isArray(parsed.disposalPlans) ? parsed.disposalPlans : [],
-      agentActions: Array.isArray(parsed.agentActions) ? parsed.agentActions : [],
-    };
-  } catch {
+  const { dataDir, storeFile } = getStorePaths();
+  if (!storeFile.startsWith(dataDir + path.sep)) {
+    throw new Error('Invalid local store path.');
+  }
+  if (!fs.existsSync(storeFile)) {
     return { disposalPlans: [], agentActions: [] };
   }
+
+  const parsed = JSON.parse(fs.readFileSync(storeFile, 'utf-8')) as Partial<JsonStoreSchema>;
+  return {
+    disposalPlans: Array.isArray(parsed.disposalPlans) ? parsed.disposalPlans : [],
+    agentActions: Array.isArray(parsed.agentActions) ? parsed.agentActions : [],
+  };
 }
 
 function writeJsonStore(data: JsonStoreSchema): void {
-  if (!STORE_FILE.startsWith(DATA_DIR + path.sep)) {
-    throw new Error('Invalid store path');
+  const { dataDir, storeFile } = getStorePaths();
+  if (!storeFile.startsWith(dataDir + path.sep)) {
+    throw new Error('Invalid local store path.');
   }
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
   }
-  const tmpFile = path.resolve(DATA_DIR, `bora-recife-store.${process.pid}.tmp`);
+  const tmpFile = path.resolve(dataDir, `bora-recife-store.${process.pid}.tmp`);
   fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
-  fs.renameSync(tmpFile, STORE_FILE);
+  fs.renameSync(tmpFile, storeFile);
 }
 
 export function sanitizeId(prefix: string): string {
@@ -306,25 +311,29 @@ async function firestoreGetDoc<T>(
 // ---------- Public Repository API ----------
 export function getStorageProviderLabel(ctx: StorageContext): string {
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken) {
+  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
     return 'Firebase Firestore';
   }
-  return 'Servidor JSON (sessão local — entre com Google para salvar no Firebase Firestore)';
+  return 'Arquivo local (JSON)';
 }
 
 export async function listUserPlans(ctx: StorageContext): Promise<DisposalPlan[]> {
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken) {
-    const plans = await firestoreRunUserQuery<DisposalPlan>(
-      cfg,
-      ctx.firebaseIdToken,
-      'disposalPlans',
-      ctx.userId,
-      50
-    );
-    return plans
-      .map((p) => ({ ...p, storageProvider: 'Firebase Firestore' }))
-      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+    try {
+      const plans = await firestoreRunUserQuery<DisposalPlan>(
+        cfg,
+        ctx.firebaseIdToken,
+        'disposalPlans',
+        ctx.userId,
+        50
+      );
+      return plans
+        .map((p) => ({ ...p, storageProvider: 'Firebase Firestore' }))
+        .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    } catch (error) {
+      markFirestoreUnavailable('listagem de planos', error);
+    }
   }
 
   const store = readJsonStore();
@@ -339,16 +348,20 @@ export async function getUserPlan(
   planId?: string
 ): Promise<DisposalPlan | null> {
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken) {
-    if (planId && /^[a-zA-Z0-9_-]{4,128}$/.test(planId)) {
-      const doc = await firestoreGetDoc<DisposalPlan>(cfg, ctx.firebaseIdToken, 'disposalPlans', planId);
-      if (doc && doc.userId === ctx.userId) {
-        return { ...doc, storageProvider: 'Firebase Firestore' };
+  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+    try {
+      if (planId && /^[a-zA-Z0-9_-]{4,128}$/.test(planId)) {
+        const doc = await firestoreGetDoc<DisposalPlan>(cfg, ctx.firebaseIdToken, 'disposalPlans', planId);
+        if (doc && doc.userId === ctx.userId) {
+          return { ...doc, storageProvider: 'Firebase Firestore' };
+        }
+        return null;
       }
-      return null;
+      const all = await listUserPlans(ctx);
+      return all.find((p) => p.status !== 'COMPLETED_SELF_DECLARED') || all[0] || null;
+    } catch (error) {
+      markFirestoreUnavailable('consulta de plano', error);
     }
-    const all = await listUserPlans(ctx);
-    return all.find((p) => p.status !== 'COMPLETED_SELF_DECLARED') || all[0] || null;
   }
 
   const plans = await listUserPlans(ctx);
@@ -433,18 +446,22 @@ export async function createUserPlan(
   };
 
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken) {
+  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
     const payload: Record<string, unknown> = { ...cleanPlan };
     delete payload.storageProvider;
-    await firestoreCommitWrite(
-      cfg,
-      ctx.firebaseIdToken,
-      'disposalPlans',
-      planId,
-      payload,
-      ['createdAt', 'updatedAt']
-    );
-    return { ...cleanPlan, storageProvider: 'Firebase Firestore' };
+    try {
+      await firestoreCommitWrite(
+        cfg,
+        ctx.firebaseIdToken,
+        'disposalPlans',
+        planId,
+        payload,
+        ['createdAt', 'updatedAt']
+      );
+      return { ...cleanPlan, storageProvider: 'Firebase Firestore' };
+    } catch (error) {
+      markFirestoreUnavailable('gravação de plano', error);
+    }
   }
 
   const store = readJsonStore();
@@ -513,7 +530,7 @@ export async function updateUserPlan(
   };
 
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken) {
+  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
     const payload: Record<string, unknown> = { ...updatedPlan };
     delete payload.storageProvider;
     const serverTimestamps =
@@ -521,29 +538,35 @@ export async function updateUserPlan(
         ? ['updatedAt', 'completedAt']
         : ['updatedAt'];
 
-    await firestoreCommitWrite(
-      cfg,
-      ctx.firebaseIdToken,
-      'disposalPlans',
-      existing.id,
-      payload,
-      serverTimestamps,
-      { createdAt: existing.createdAt }
-    );
-    return {
-      plan: { ...updatedPlan, storageProvider: 'Firebase Firestore' },
-      previousStrategy: existing.strategy,
-      previousVersion: existing.version,
-      previousDestinationName: existing.destination.name,
-    };
+    try {
+      await firestoreCommitWrite(
+        cfg,
+        ctx.firebaseIdToken,
+        'disposalPlans',
+        existing.id,
+        payload,
+        serverTimestamps,
+        { createdAt: existing.createdAt }
+      );
+      return {
+        plan: { ...updatedPlan, storageProvider: 'Firebase Firestore' },
+        previousStrategy: existing.strategy,
+        previousVersion: existing.version,
+        previousDestinationName: existing.destination.name,
+      };
+    } catch (error) {
+      markFirestoreUnavailable('atualização de plano', error);
+    }
   }
 
   const store = readJsonStore();
   const idx = store.disposalPlans.findIndex((p) => p.id === existing.id && p.userId === ctx.userId);
   if (idx >= 0) {
     store.disposalPlans[idx] = updatedPlan;
-    writeJsonStore(store);
+  } else {
+    store.disposalPlans.unshift(updatedPlan);
   }
+  writeJsonStore(store);
 
   return {
     plan: { ...updatedPlan, storageProvider: getStorageProviderLabel(ctx) },
@@ -573,27 +596,33 @@ export async function toggleUserPlanTask(
   const updated: DisposalPlan = { ...existing, tasks: nextTasks, updatedAt: now };
 
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken) {
+  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
     const payload: Record<string, unknown> = { ...updated };
     delete payload.storageProvider;
-    await firestoreCommitWrite(
-      cfg,
-      ctx.firebaseIdToken,
-      'disposalPlans',
-      existing.id,
-      payload,
-      ['updatedAt'],
-      { createdAt: existing.createdAt }
-    );
-    return { ...updated, storageProvider: 'Firebase Firestore' };
+    try {
+      await firestoreCommitWrite(
+        cfg,
+        ctx.firebaseIdToken,
+        'disposalPlans',
+        existing.id,
+        payload,
+        ['updatedAt'],
+        { createdAt: existing.createdAt }
+      );
+      return { ...updated, storageProvider: 'Firebase Firestore' };
+    } catch (error) {
+      markFirestoreUnavailable('atualização de tarefa', error);
+    }
   }
 
   const store = readJsonStore();
   const idx = store.disposalPlans.findIndex((p) => p.id === existing.id && p.userId === ctx.userId);
   if (idx >= 0) {
     store.disposalPlans[idx] = updated;
-    writeJsonStore(store);
+  } else {
+    store.disposalPlans.unshift(updated);
   }
+  writeJsonStore(store);
   return { ...updated, storageProvider: getStorageProviderLabel(ctx) };
 }
 
@@ -621,7 +650,7 @@ export async function logAgentAction(
   };
 
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken) {
+  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
     try {
       await firestoreCommitWrite(
         cfg,
@@ -633,8 +662,7 @@ export async function logAgentAction(
       );
       return record;
     } catch (err) {
-      console.error('Failed to persist agentAction to Firestore:', err);
-      return record;
+      markFirestoreUnavailable('gravação de ação', err);
     }
   }
 
@@ -647,15 +675,19 @@ export async function logAgentAction(
 
 export async function listUserAgentActions(ctx: StorageContext): Promise<AgentActionRecord[]> {
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken) {
-    const actions = await firestoreRunUserQuery<AgentActionRecord>(
-      cfg,
-      ctx.firebaseIdToken,
-      'agentActions',
-      ctx.userId,
-      60
-    );
-    return actions.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+    try {
+      const actions = await firestoreRunUserQuery<AgentActionRecord>(
+        cfg,
+        ctx.firebaseIdToken,
+        'agentActions',
+        ctx.userId,
+        60
+      );
+      return actions.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+    } catch (error) {
+      markFirestoreUnavailable('listagem de ações', error);
+    }
   }
 
   const store = readJsonStore();

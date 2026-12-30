@@ -16,6 +16,7 @@ interface AgentActivityPanelProps {
 }
 
 const TOOL_LABELS: Record<AgentToolName, string> = {
+  local_analysis: 'Agente local · regras determinísticas',
   gemini_analysis: 'Gemini · Análise do contexto',
   check_disposal_options: 'check_disposal_options',
   create_disposal_plan: 'create_disposal_plan',
@@ -25,6 +26,8 @@ const TOOL_LABELS: Record<AgentToolName, string> = {
 
 function renderToolIcon(tool: AgentToolName) {
   switch (tool) {
+    case 'local_analysis':
+      return <Cpu className="w-4 h-4 text-[#166534] shrink-0" />;
     case 'gemini_analysis':
       return <Cpu className="w-4 h-4 text-[#0B2545] shrink-0" />;
     case 'check_disposal_options':

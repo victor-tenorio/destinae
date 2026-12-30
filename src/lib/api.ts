@@ -1,4 +1,5 @@
 import {
+  AgentProvider,
   AgentActionRecord,
   AgentTurnResponse,
   DisposalPlan,
@@ -33,7 +34,7 @@ async function buildAuthHeaders(): Promise<Record<string, string>> {
     'X-Bora-Session': getOrCreateGuestSessionId(),
   };
 
-  if (auth.currentUser) {
+  if (auth?.currentUser) {
     try {
       const idToken = await auth.currentUser.getIdToken();
       if (idToken) {
@@ -82,6 +83,7 @@ async function parseApiJson<T>(res: Response, fallbackMessage: string): Promise<
 }
 
 export interface InitialStatePayload {
+  agentProvider: AgentProvider;
   plans: DisposalPlan[];
   actions: AgentActionRecord[];
   impact: UrbanImpactMetrics;
