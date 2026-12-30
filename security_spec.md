@@ -1,0 +1,27 @@
+# BORA RECIFE — Especificação de Segurança do Firestore
+
+## 1. Invariantes de Dados
+
+1. **Isolamento por Proprietário (`userId`)**: Nenhum usuário autenticado pode ler, listar, criar, atualizar ou excluir `disposalPlans` ou `agentActions` pertencentes a outro `userId`.
+2. **Usuário Verificado**: Todas as operações autenticadas exigem `request.auth != null && request.auth.token.email_verified == true`.
+3. **Sem PII Sensível**: Documentos não armazenam CPF, fotografias originais ou endereços residenciais completos; apenas o nome do bairro (máx. 120 chars).
+4. **Integridade de Identidade e Imutabilidade**: `id`, `userId` e `createdAt` são imutáveis após a criação. `version` deve começar em `1` e incrementar estritamente (`existing().version + 1`) em replanejamentos.
+5. **Trava de Estado Terminal**: Uma vez que `status == 'COMPLETED_SELF_DECLARED'`, o plano não pode mais sofrer alterações via cliente.
+6. **Integridade Temporal**: `createdAt`, `updatedAt`, `completedAt` e `timestamp` devem corresponder estritamente a `request.time`.
+7. **Limites de Tamanho e Listas**: Todas as strings possuem validação `.size()` e todas as listas (`materials`, `tasks`, `previousVersions`) são limitadas a `<= 20` itens.
+8. **Logs Auditáveis Imutáveis**: Documentos em `agentActions` são somente criação e leitura pelo proprietário (`update` e `delete` são negados).
+
+## 2. Payloads "Dirty Dozen" (Testes de Negação)
+
+1. **Identity Spoofing on Create**: Criar `disposalPlans/plan-1` com `userId: "outro-uid"` diferente de `request.auth.uid` -> `PERMISSION_DENIED`.
+2. **Unverified Email Write**: Tentar criar `disposalPlans/plan-2` com `email_verified: false` -> `PERMISSION_DENIED`.
+3. **Shadow Field Injection**: Criar `disposalPlans/plan-3` com campo fantasma `isOfficialProtocol: true` -> `PERMISSION_DENIED`.
+4. **Path ID Poisoning**: Criar `disposalPlans/../../evil$id` com caracteres inválidos -> `PERMISSION_DENIED`.
+5. **Cross-User Read (`get`)**: Ler `disposalPlans/plan-victim` pertencente a outro UID -> `PERMISSION_DENIED`.
+6. **Unscoped Collection Scrape (`list`)**: Listar `disposalPlans` sem filtro `where('userId', '==', uid)` -> `PERMISSION_DENIED`.
+7. **Immutable Field Tampering**: Atualizar `disposalPlans/plan-1` tentando alterar `userId` ou `createdAt` -> `PERMISSION_DENIED`.
+8. **Terminal State Bypass**: Tentar atualizar `disposalPlans/plan-completed` cujo `status` já é `COMPLETED_SELF_DECLARED` -> `PERMISSION_DENIED`.
+9. **Value Poisoning on Update**: Atualizar `strategy` para `"FREE_DUMPING"` (fora do enum) ou `reason` com string > 1200 chars -> `PERMISSION_DENIED`.
+10. **Array Overflow Attack**: Enviar `materials` ou `tasks` com 25 elementos (> 20) -> `PERMISSION_DENIED`.
+11. **Client Timestamp Forgery**: Criar plano com `createdAt` retroativo diferente de `request.time` -> `PERMISSION_DENIED`.
+12. **Audit Log Tampering**: Tentar atualizar ou excluir um registro em `agentActions/{actionId}` -> `PERMISSION_DENIED`.

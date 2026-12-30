@@ -1,0 +1,191 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStrategy(s) {
+      return s is string && (
+        s == 'ECO_STATION' ||
+        s == 'HOME_COLLECTION' ||
+        s == 'MULTIPLE_DESTINATIONS' ||
+        s == 'OFFICIAL_GUIDANCE_REQUIRED'
+      );
+    }
+
+    function isValidPlanStatus(s) {
+      return s is string && (
+        s == 'ACTIVE' ||
+        s == 'REPLANNED' ||
+        s == 'COMPLETED_SELF_DECLARED'
+      );
+    }
+
+    function isValidDestination(d) {
+      return d is map &&
+        d.keys().hasAll(['id', 'name', 'address', 'hours']) &&
+        d.keys().hasOnly(['id', 'name', 'address', 'hours', 'neighborhood']) &&
+        d.id is string && d.id.size() <= 128 &&
+        d.name is string && d.name.size() <= 200 &&
+        d.address is string && d.address.size() <= 300 &&
+        d.hours is string && d.hours.size() <= 160 &&
+        (!('neighborhood' in d) || (d.neighborhood is string && d.neighborhood.size() <= 120));
+    }
+
+    function isValidDisposalPlan(data) {
+      return data.id is string && isValidId(data.id) &&
+        data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+        data.neighborhood is string && data.neighborhood.size() >= 2 && data.neighborhood.size() <= 120 &&
+        data.materials is list && data.materials.size() >= 1 && data.materials.size() <= 20 && data.materials[0] is map &&
+        data.estimatedVolumeM3 is number && data.estimatedVolumeM3 >= 0 && data.estimatedVolumeM3 <= 100 &&
+        data.transportAvailable is bool &&
+        data.origin is string && data.origin.size() <= 80 &&
+        isValidStrategy(data.strategy) &&
+        isValidDestination(data.destination) &&
+        data.officialServiceUrl is string && data.officialServiceUrl.size() <= 300 &&
+        data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 1200 &&
+        data.tasks is list && data.tasks.size() >= 1 && data.tasks.size() <= 20 && data.tasks[0] is map &&
+        isValidPlanStatus(data.status) &&
+        data.version is number && data.version >= 1 && data.version <= 100 &&
+        data.previousVersions is list && data.previousVersions.size() <= 20 &&
+        (data.previousVersions.size() == 0 || data.previousVersions[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('completedAt' in data) || data.completedAt == null || data.completedAt is timestamp);
+    }
+
+    function isValidAgentAction(data) {
+      return data.id is string && isValidId(data.id) &&
+        data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+        data.planId is string && data.planId.size() <= 128 &&
+        data.toolName is string && (
+          data.toolName == 'gemini_analysis' ||
+          data.toolName == 'check_disposal_options' ||
+          data.toolName == 'create_disposal_plan' ||
+          data.toolName == 'get_disposal_plan' ||
+          data.toolName == 'update_disposal_plan'
+        ) &&
+        data.status is string && (data.status == 'success' || data.status == 'error') &&
+        data.resultSummary is string && data.resultSummary.size() >= 1 && data.resultSummary.size() <= 600 &&
+        data.dataSource is string && data.dataSource.size() <= 200 &&
+        data.planVersion is number && data.planVersion >= 0 && data.planVersion <= 100 &&
+        data.timestamp is timestamp;
+    }
+
+    match /disposalPlans/{planId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(planId) &&
+        existing().userId == request.auth.uid;
+
+      allow list: if isVerifiedUser() &&
+        existing().userId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(planId) &&
+        incoming().id == planId &&
+        incoming().keys().hasAll([
+          'id', 'userId', 'neighborhood', 'materials', 'estimatedVolumeM3',
+          'transportAvailable', 'origin', 'strategy', 'destination',
+          'officialServiceUrl', 'reason', 'tasks', 'status', 'version',
+          'previousVersions', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'userId', 'neighborhood', 'materials', 'estimatedVolumeM3',
+          'transportAvailable', 'origin', 'strategy', 'destination',
+          'officialServiceUrl', 'reason', 'tasks', 'status', 'version',
+          'previousVersions', 'createdAt', 'updatedAt', 'completedAt'
+        ]) &&
+        isValidDisposalPlan(incoming()) &&
+        incoming().status == 'ACTIVE' &&
+        incoming().version == 1 &&
+        incoming().previousVersions.size() == 0 &&
+        (!('completedAt' in incoming()) || incoming().completedAt == null) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(planId) &&
+        isValidDisposalPlan(incoming()) &&
+        existing().userId == request.auth.uid &&
+        existing().status != 'COMPLETED_SELF_DECLARED' &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Agent replanning (increments version and appends previousVersions)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'transportAvailable', 'strategy', 'destination', 'officialServiceUrl',
+              'reason', 'tasks', 'status', 'version', 'previousVersions', 'updatedAt'
+            ]) &&
+            incoming().version == existing().version + 1 &&
+            incoming().status == 'REPLANNED'
+          ) ||
+          // Action 2: Citizen toggles task checklist progress
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['tasks', 'updatedAt']) &&
+            incoming().version == existing().version
+          ) ||
+          // Action 3: Citizen self-declared disposal completion (terminal state)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'reason', 'tasks', 'status', 'version', 'previousVersions', 'updatedAt', 'completedAt'
+            ]) &&
+            incoming().version >= existing().version &&
+            incoming().version <= existing().version + 1 &&
+            incoming().status == 'COMPLETED_SELF_DECLARED' &&
+            incoming().completedAt == request.time
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /agentActions/{actionId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(actionId) &&
+        existing().userId == request.auth.uid;
+
+      allow list: if isVerifiedUser() &&
+        existing().userId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(actionId) &&
+        incoming().id == actionId &&
+        incoming().keys().hasAll([
+          'id', 'userId', 'planId', 'toolName', 'status',
+          'resultSummary', 'dataSource', 'planVersion', 'timestamp'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'userId', 'planId', 'toolName', 'status',
+          'resultSummary', 'dataSource', 'planVersion', 'timestamp'
+        ]) &&
+        isValidAgentAction(incoming()) &&
+        incoming().timestamp == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}

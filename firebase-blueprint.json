@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "DisposalPlan": {
+      "title": "DisposalPlan",
+      "description": "Plano de descarte de resíduos urbanos criado e atualizado pelo agente BORA para um cidadão do Recife.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identificador interno único do plano no BORA RECIFE.",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID do usuário autenticado proprietário do plano.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "neighborhood": {
+          "type": "string",
+          "description": "Bairro do Recife informado pelo cidadão (sem endereço residencial completo).",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "materials": {
+          "type": "array",
+          "description": "Lista de materiais identificados pelo agente (máximo 20 itens)."
+        },
+        "estimatedVolumeM3": {
+          "type": "number",
+          "description": "Volume estimado total em metros cúbicos."
+        },
+        "transportAvailable": {
+          "type": "boolean",
+          "description": "Indica se o cidadão dispõe de transporte próprio."
+        },
+        "origin": {
+          "type": "string",
+          "description": "Origem declarada do resíduo.",
+          "maxLength": 80
+        },
+        "strategy": {
+          "type": "string",
+          "description": "Estratégia validada de descarte.",
+          "enum": [
+            "ECO_STATION",
+            "HOME_COLLECTION",
+            "MULTIPLE_DESTINATIONS",
+            "OFFICIAL_GUIDANCE_REQUIRED"
+          ]
+        },
+        "destination": {
+          "type": "object",
+          "description": "Destino recomendado (Ecoestação ou serviço municipal)."
+        },
+        "officialServiceUrl": {
+          "type": "string",
+          "description": "URL do serviço oficial da Prefeitura do Recife quando aplicável.",
+          "maxLength": 300
+        },
+        "reason": {
+          "type": "string",
+          "description": "Justificativa objetiva da decisão tomada pelo agente.",
+          "minLength": 5,
+          "maxLength": 1200
+        },
+        "tasks": {
+          "type": "array",
+          "description": "Tarefas executáveis do plano (máximo 20 itens)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Estado atual do plano.",
+          "enum": [
+            "ACTIVE",
+            "REPLANNED",
+            "COMPLETED_SELF_DECLARED"
+          ]
+        },
+        "version": {
+          "type": "number",
+          "description": "Versão incremental do plano."
+        },
+        "previousVersions": {
+          "type": "array",
+          "description": "Histórico resumido das versões anteriores do plano (máximo 20 itens)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criação do servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de última atualização do servidor."
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da conclusão autodeclarada pelo cidadão."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "neighborhood",
+        "materials",
+        "estimatedVolumeM3",
+        "transportAvailable",
+        "origin",
+        "strategy",
+        "destination",
+        "officialServiceUrl",
+        "reason",
+        "tasks",
+        "status",
+        "version",
+        "previousVersions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AgentAction": {
+      "title": "AgentAction",
+      "description": "Registro auditável de ferramenta real executada pelo agente BORA.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identificador único do evento de ação.",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID do usuário autenticado.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": {
+          "type": "string",
+          "description": "ID do plano associado (ou 'none' antes da criação).",
+          "maxLength": 128
+        },
+        "toolName": {
+          "type": "string",
+          "description": "Nome da ferramenta executada.",
+          "enum": [
+            "gemini_analysis",
+            "check_disposal_options",
+            "create_disposal_plan",
+            "get_disposal_plan",
+            "update_disposal_plan"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "description": "Resultado da execução da ferramenta.",
+          "enum": [
+            "success",
+            "error"
+          ]
+        },
+        "resultSummary": {
+          "type": "string",
+          "description": "Resumo verificável do resultado da ferramenta.",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "dataSource": {
+          "type": "string",
+          "description": "Origem dos dados consultados.",
+          "maxLength": 200
+        },
+        "planVersion": {
+          "type": "number",
+          "description": "Versão do plano no momento da execução."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor no momento do registro."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "planId",
+        "toolName",
+        "status",
+        "resultSummary",
+        "dataSource",
+        "planVersion",
+        "timestamp"
+      ]
+    }
+  },
+  "firestore": {
+    "/disposalPlans/{planId}": {
+      "schema": {
+        "$ref": "#/entities/DisposalPlan"
+      },
+      "description": "Planos de descarte de resíduos pertencentes exclusivamente ao usuário autenticado."
+    },
+    "/agentActions/{actionId}": {
+      "schema": {
+        "$ref": "#/entities/AgentAction"
+      },
+      "description": "Histórico auditável de ferramentas reais executadas pelo agente BORA para o usuário autenticado."
+    }
+  }
+}
