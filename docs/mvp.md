@@ -1,58 +1,44 @@
-# Escopo do MVP
+# Arquitetura e escopo
 
-O Destinaê é um protótipo de economia circular. O objetivo deste ciclo é demonstrar a destinação de objetos reutilizáveis e a organização de transportes compartilhados, sem depender de serviços pagos.
+O Destinaê reúne três fluxos de uma demonstração de economia circular: doações, transporte compartilhado e descarte de resíduos no Recife. Não há transações comerciais nem comunicação entre dispositivos.
 
-## Fluxo
+## Organização do código
 
-1. O usuário cadastra um objeto disponível para doação ou uma necessidade.
-2. O sistema apresenta correspondências entre objetos e necessidades.
-3. O usuário reserva um objeto e escolhe retirada por conta própria ou transporte.
-4. Quando houver solicitação de transporte, o módulo de logística compara frete individual e compartilhado.
-5. Objetos sem condições de reaproveitamento continuam seguindo o fluxo de descarte existente.
+| Diretório ou arquivo | Responsabilidade |
+| --- | --- |
+| `src/App.tsx` | Navegação e integração dos módulos |
+| `src/components/` | Interface React |
+| `src/types/circular.ts` | Tipos compartilhados de doações e logística |
+| `src/lib/donations/` | Correspondências e ciclo de reservas |
+| `src/lib/logistics/` | Distâncias, planejamento e rateio |
+| `src/lib/circularStorage.ts` | Validação e persistência do estado circular |
+| `server.ts` e `server/security.ts` | API Express e controles de acesso |
+| `server/` | Regras de descarte, consulta municipal, agente e armazenamento |
 
-## Ambiente de demonstração
+## Doações e reservas
 
-Os anúncios, interessados, locais e veículos de exemplo são fictícios. O usuário pode criar e alterar registros no próprio navegador. Não haverá comunicação entre dispositivos, contratação real, pagamentos ou compartilhamento de endereços residenciais. A demonstração deve funcionar sem chaves de API.
+O estado compartilhado (`CircularState`) contém ofertas e demandas. O componente `DonationsView` recebe esse estado e comunica alterações por `onChange`.
 
-A interface mantém o fluxo de descarte atual. Os novos módulos usam estado local e funções TypeScript independentes do Gemini e do Firebase. A persistência no navegador deve usar uma chave versionada e permitir restaurar os dados iniciais.
+Uma oferta disponível é compatível com uma demanda aberta quando ambas pertencem à mesma categoria e a condição do objeto atende à demanda. Os pares são ordenados pela distância aproximada entre bairros. A reserva pode ser avulsa ou vinculada a uma demanda; o cancelamento libera os registros e a confirmação de retirada encerra a reserva.
 
-## Contrato entre módulos
+## Logística
 
-Os tipos compartilhados estão em `src/types/circular.ts`. Não altere o contrato em uma branch de implementação sem combinar a alteração com o outro desenvolvedor.
+Cada doação reservada com `pickupMethod: 'transport'` gera um `DeliveryRequest` identificado pelo ID da doação. Retiradas próprias não geram pedidos. Cancelamentos e confirmações de retirada removem os pedidos correspondentes.
 
-- `CircularState` reúne doações e demandas.
-- `DonationsView` recebe `state: CircularState` e `onChange: (state: CircularState) => void`. Exportação nomeada em `src/components/donations/DonationsView.tsx`.
-- Uma doação reservada contém o destino da retirada ou entrega. A reserva pode estar vinculada a uma demanda. Uma doação só pode ter uma reserva ativa.
-- O módulo de logística recebe `DeliveryRequest[]`. Cada pedido corresponde a uma doação reservada cujo meio de retirada é `transport`. O ID do pedido deve ser o ID da doação.
-- As localizações são pontos aproximados de demonstração. Distâncias, tarifas e capacidades são estimativas; não representam cotações nem rotas viárias.
-- A interface principal será integrada por Victor. Durante o desenvolvimento, cada módulo pode ser testado com fixtures próprias e sem depender do código do outro.
+O planejador compara viagens individuais e compartilhadas com a mesma tarifa. Os grupos contêm até quatro pedidos. A busca de sequências respeita a precedência entre retirada e entrega e a capacidade do veículo. O rateio proporcional distribui os centavos restantes pelo método dos maiores restos.
 
-## Rafael: Doações e Match
+## Descarte
 
-Branch: `feature/donations-match`.
+O servidor utiliza regras locais para recomendar a destinação de resíduos. A consulta ao catálogo municipal possui uma base de contingência para indisponibilidade da fonte. Os planos registram estratégia, destino, tarefas e histórico de alterações.
 
-Implementar o cadastro de doações, o catálogo com filtros, o cadastro de demandas e a ordenação de correspondências por categoria e proximidade aproximada. Permitir reservar, cancelar a reserva e confirmar a retirada. Atualizar os estados de doação e demanda de forma consistente e impedir duas reservas para o mesmo objeto.
+A integração experimental com Gemini e Firestore não é utilizada pela API da demonstração.
 
-Arquivos de trabalho: `src/components/donations/` e `src/lib/donations/`. Testes próprios no mesmo módulo. O contrato compartilhado é somente leitura.
+## Persistência
 
-Entrega: fluxo utilizável com dados fictícios; testes de correspondência, reserva, cancelamento e confirmação; pull request separado.
+Doações e demandas são armazenadas no navegador, sob a chave `destinae:circular:v1`. A seleção de pedidos utiliza `destinae:logistics:v1`. A aplicação valida o estado persistido e oferece restauração dos exemplos.
 
-## Victor: AI e Loop
+Os planos de descarte ficam em arquivos JSON no servidor local, separados por sessão. Consulte o [guia da demonstração](demo.md) para conhecer os limites de armazenamento e execução.
 
-Branch: `feature/ai-logistics`.
+## Desenvolvimento
 
-Implementar pedidos de transporte a partir das reservas, comparação entre frete individual e compartilhado e planejamento de rotas de demonstração. Preservar a ordem retirada-entrega e respeitar a capacidade de carga do veículo. Para o MVP, limitar cada grupo a quatro pedidos. Comparar custos com a mesma base tarifária (taxa fixa por viagem e custo por km). Dividir o custo em centavos, garantindo que a soma das parcelas corresponda ao total. Exibir o frete individual quando o compartilhado não for viável ou econômico.
-
-Usar distâncias aproximadas entre coordenadas e informar a limitação na interface. Não apresentar uma heurística como solução ótima sem verificação. O planejamento é uma proposta; não confirma disponibilidade de veículos nem contratação.
-
-Arquivos de trabalho: `src/components/logistics/`, `src/lib/logistics/`, `src/lib/circularDemo.ts` e, na integração, `src/App.tsx`. O módulo de descarte existente pode ser adaptado depois da validação dos novos fluxos.
-
-Entrega: testes de capacidade, precedência, viabilidade e divisão de custos; comparação reproduzível de cenários; interface integrada.
-
-## Integração e publicação
-
-Trabalhar em branches separadas e abrir pull requests para `main`. Antes de integrar, executar `npm test`, `npm run lint` e `npm run build`, além dos testes dos novos módulos. A configuração de testes deve incluir todos os novos arquivos.
-
-Antes de disponibilizar o servidor publicamente, revisar autenticação, isolamento de sessões, comportamento do fallback de persistência, limites de requisições e exposição de credenciais. Não habilitar o modo Firebase/Gemini em uma demonstração pública sem validação. A hospedagem será decidida depois dos testes.
-
-A primeira versão pública deve distinguir funcionalidades executáveis, dados de demonstração e recursos planejados.
+As contribuições são organizadas em branches e pull requests. A integração contínua verifica instalação, testes, lint e build. O [README](../README.md) identifica os colaboradores e apresenta os comandos de execução.
