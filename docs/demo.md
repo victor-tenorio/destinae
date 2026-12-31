@@ -2,6 +2,12 @@
 
 Use o [README](../README.md) para instalar e iniciar a aplicação. Os exemplos são fictícios e devem ser usados apenas em execução local.
 
+## Ambiente local
+
+O servidor lê `PORT` (padrão: `3000`) e `BORARECIFE_DATA_DIR` (padrão: `.data/`) do processo. A variável de diretório mantém o nome original por compatibilidade. Mantenha os dados fora das pastas públicas. Use o mesmo endereço e porta para preservar o armazenamento do navegador. Se uma sessão expirar, recarregue a página; uma janela anônima também permite iniciar uma nova sessão sem apagar os dados do perfil normal.
+
+O arquivo de dependências de referência é `package-lock.json`. A versão do TypeScript respeita a faixa suportada pelas ferramentas de lint das regras do Firestore. O npm pode emitir avisos sobre scripts de instalação de `esbuild` e `protobufjs`.
+
 ## Doações e transporte
 
 O sistema combina ofertas disponíveis com demandas abertas da mesma categoria. Objetos com defeito exigem aceitação de reparos. Os pares são ordenados pela distância de Haversine entre os bairros, com desempate por condição e identificadores. Não há comparação semântica dos títulos.
