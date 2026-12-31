@@ -12,18 +12,29 @@ O Destinaê é um protótipo de economia circular iniciado durante o hackathon d
 
 Use apenas dados fictícios. O projeto não realiza agendamentos oficiais, contratações de frete ou pagamentos.
 
+## Colaboradores
+
+- [Victor (@victor-tenorio)](https://github.com/victor-tenorio) desenvolveu o planejamento de transporte, o rateio e a integração entre as reservas e a logística. Também preparou o modo local e os controles da demonstração.
+- [Rafael (@rafael-ramos-c)](https://github.com/rafael-ramos-c) desenvolveu o catálogo, o cadastro de doações e demandas, a ordenação de correspondências e o ciclo de reserva, cancelamento e retirada.
+
 ## Execução local
 
-Use Node.js 20.19+ ou 22.12+ e npm.
+A versão validada usa Node.js 24 e npm. O arquivo de dependências de referência é `package-lock.json`.
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Acesse http://localhost:3000. A demonstração funciona sem credenciais, Firebase ou Gemini. Por padrão, o servidor usa regras locais e armazena os planos de descarte em arquivos JSON na pasta `.data/`, separados por sessão. A consulta aos dados municipais pode acessar a rede e utiliza uma base local quando a fonte pública está indisponível.
+Abra http://127.0.0.1:3000. Para testar a versão compilada, use `npm run build` e depois `npm start`. Os dois servidores escutam apenas em 127.0.0.1. Use o mesmo endereço e porta para manter o armazenamento do navegador.
+
+O servidor lê `PORT` e `BORARECIFE_DATA_DIR` do processo. Os padrões são 3000 e `.data/`. A variável de diretório mantém o nome original por compatibilidade. Mantenha os dados fora das pastas públicas. Não são necessárias credenciais.
+
+O descarte usa regras locais e pode consultar o catálogo municipal do Recife. Se a fonte estiver indisponível, usa uma base local. A API da demonstração não chama o Gemini, mesmo se houver configuração externa no ambiente. O login externo está desabilitado.
 
 ## Doações e transporte
+
+O sistema combina ofertas disponíveis com demandas abertas da mesma categoria. Objetos com defeito exigem aceitação de reparos. Os pares são ordenados pela distância de Haversine entre os bairros, com desempate por condição e identificadores. Não há comparação semântica dos títulos.
 
 Os exemplos iniciais incluem três doações disponíveis, duas demandas abertas e seis reservas. Cinco reservas solicitam transporte e uma prevê retirada própria.
 
@@ -46,7 +57,8 @@ Com os exemplos iniciais, abra Logística e use Limpar seleção antes de marcar
 | --- | --- | ---: | ---: | ---: |
 | Mesa de jantar | 1 individual | R$ 24,16 | R$ 24,16 | R$ 0,00 |
 | Mesa de jantar e Quatro cadeiras | 1 compartilhada | R$ 46,15 | R$ 26,95 | R$ 19,20 |
-| Todos | 1 compartilhada e 1 individual | R$ 129,30 | R$ 73,68 | R$ 55,62 |
+| Cinco pedidos iniciais | 1 compartilhada e 1 individual | R$ 129,30 | R$ 73,68 | R$ 55,62 |
+| Cinco iniciais e o liquidificador | 2 compartilhadas | R$ 153,22 | R$ 85,40 | R$ 67,82 |
 
 No segundo cenário, a viagem sai da Boa Vista, passa pelo Derby e pelo Espinheiro para as retiradas e segue para as entregas em Parnamirim e Casa Forte. As parcelas são R$ 14,11 pela mesa e R$ 12,84 pelas cadeiras. Desmarcar a mesa deixa apenas o frete das cadeiras por R$ 21,99.
 
@@ -56,20 +68,23 @@ O planejador inicia cada grupo pelo primeiro pedido pendente e acrescenta o pedi
 
 O rateio usa a proporção dos custos individuais. Os centavos restantes vão para as maiores frações, com desempate pela ordem de inclusão no grupo.
 
-## Configuração opcional
+## Segurança e limites da demonstração
 
-O servidor lê as variáveis do processo. Arquivos `.env` não são carregados automaticamente. Não inclua credenciais no repositório.
+O servidor emite um identificador aleatório de 256 bits na primeira consulta ao estado. O navegador o envia em um cookie `HttpOnly` com `SameSite=Strict`, restrito a `/api`. O arquivo JSON guarda o resumo SHA-256 do identificador. Uma sessão inválida recebe HTTP 401. A API rejeita `Authorization` e o identificador legado enviado pelo cliente, mesmo que haja uma sessão local válida.
 
-| Variável | Padrão | Descrição |
-| --- | --- | --- |
-| `AGENT_PROVIDER` | `local` | `local` ou `gemini` |
-| `GEMINI_API_KEY` | vazio | Chave necessária somente no modo Gemini |
-| `BORARECIFE_DATA_DIR` | `.data/` | Diretório de armazenamento local |
-| `PORT` | `3000` | Porta do servidor |
+Planos antigos vinculados ao identificador legado não são associados a novas sessões. O arquivo anterior é preservado. Os registros de sessões expiradas são removidos quando outra sessão é criada. Doações e demandas continuam no armazenamento do navegador, compartilhado por quem usa o mesmo perfil e origem.
 
-Para testar a integração opcional com Firebase, configure `FIREBASE_PROJECT_ID` e `FIREBASE_DATABASE_ID` no servidor e `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_APP_ID` e, se necessário, `VITE_FIREBASE_DATABASE_ID` no processo do Vite. Os projetos e bancos devem corresponder.
+| Recurso | Limite |
+| --- | --- |
+| API local | 120 requisições por minuto por processo, das quais até 30 podem ser POST |
+| Corpo da requisição | 16 KiB de JSON sem compressão |
+| Mensagem de descarte | 2 a 4.000 caracteres, sem imagens nem histórico enviado pelo cliente |
+| Sessões de descarte | Até 64 simultâneas, com validade de 24 horas |
+| Dados de descarte | 25 planos e 60 ações recentes por sessão, com arquivo total de até 8 MiB |
+| Cadastros no navegador | 50 doações e 50 demandas, incluindo os exemplos |
+| Fonte municipal | 5 segundos e 2 MiB por resposta, sem seguir redirecionamentos |
 
-A integração com Gemini e Firebase não foi revalidada após a adaptação para o modo local. O backend ainda precisa de revisão de autenticação antes de ser exposto à internet. Use apenas dados fictícios nesta versão.
+O código experimental de Firestore e Gemini permanece separado da API local. O adaptador de armazenamento propaga erros de autenticação e autorização. Somente uma resposta 503 permite a contingência de teste, isolada por contexto. A autenticação externa precisaria de [verificação de tokens no servidor](https://firebase.google.com/docs/auth/admin/verify-id-tokens) e validação de ponta a ponta antes de ser reativada.
 
 ## Testes
 
@@ -79,14 +94,15 @@ npm run lint
 npm run build
 ```
 
-O comando `npm test` inclui arquivos `.test.ts` e `.test.tsx` em `server/` e `src/`. A suíte cobre descarte, correspondências, reservas, logística, persistência e integração entre os módulos. Use `npm ci` para instalar as versões registradas em `package-lock.json`. Há avisos de compatibilidade de dependências a revisar.
+O comando `npm test` descobre os arquivos `.test.ts` e `.test.tsx` em `server/` e `src/`. A suíte cobre descarte, doações, logística, integração e segurança. O [workflow de verificação](.github/workflows/ci.yml) executa instalação limpa, testes, lint e build em pull requests para `main` e em pushes nessa branch, sem credenciais de serviços externos.
 
-## Estrutura
+O projeto usa TypeScript 6.0.3 para respeitar a faixa suportada pelas ferramentas de lint das regras do Firestore. O npm pode avisar sobre scripts de instalação do esbuild e do protobufjs. O build e os testes devem ser verificados após atualizações de dependências.
 
-- `src/`: interface React e tipos compartilhados.
-- `server/`: agente, regras de descarte, dados municipais e persistência.
-- `server.ts`: servidor Express e rotas HTTP.
-- `docs/mvp.md` registra o escopo e a divisão original de responsabilidades.
+## Publicação como portfólio
+
+A demonstração completa requer o servidor local. Em uma prévia apenas com `dist/`, o catálogo, as correspondências e a simulação logística funcionaram, mas a aba Descarte recebeu HTTP 404 em `/api/state`. Planos, tarefas e indicadores dependem da API. O servidor usa HTTP local, armazenamento em arquivo e limites por processo. Não o exponha à internet.
+
+Para uma apresentação parcial, o [envio direto de arquivos no Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/) permite usar apenas o build sem abrir o repositório. Verifique os [limites do plano gratuito](https://developers.cloudflare.com/pages/platform/limits/) antes de qualquer publicação. A interface precisaria indicar quais telas dependem do servidor e evitar a consulta inicial ausente. Não publique arquivos de sessão, configurações privadas ou o diretório do projeto inteiro.
 
 ## Limitações
 

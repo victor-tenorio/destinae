@@ -82,7 +82,7 @@ const selectionKey = 'destinae:logistics:v1';
 export function readExcludedIds(): string[] {
   try {
     const ids: unknown = JSON.parse(window.localStorage.getItem(selectionKey) ?? '[]');
-    if (Array.isArray(ids) && ids.every(id => typeof id === 'string')) return ids;
+    if (Array.isArray(ids) && ids.length <= 50 && ids.every(id => typeof id === 'string')) return ids;
   } catch {
     // O navegador pode bloquear o armazenamento ou conter dados corrompidos.
   }

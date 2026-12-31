@@ -38,7 +38,7 @@ function validDemand(item: Demand) {
 export function isCircularState(value: unknown): value is CircularState {
   if (!value || typeof value !== 'object' || !('donations' in value) || !('demands' in value)) return false;
   const { donations, demands } = value;
-  if (!Array.isArray(donations) || !Array.isArray(demands)
+  if (!Array.isArray(donations) || !Array.isArray(demands) || donations.length > 50 || demands.length > 50
     || !donations.every(validDonation) || !demands.every(validDemand)) return false;
 
   const offers = new Map<string, Donation>(donations.map(d => [d.id, d]));

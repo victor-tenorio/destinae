@@ -1,5 +1,7 @@
 # Destinaê — Especificação de Segurança do Firestore
 
+Documento de referência da integração experimental. A demonstração local não autentica via Firebase nem usa o Firestore. As regras abaixo não foram validadas para publicação. Consulte o [README](README.md) para conhecer o isolamento e os limites do servidor local.
+
 ## 1. Invariantes de Dados
 
 1. **Isolamento por Proprietário (`userId`)**: Nenhum usuário autenticado pode ler, listar, criar, atualizar ou excluir `disposalPlans` ou `agentActions` pertencentes a outro `userId`.

@@ -27,14 +27,25 @@ function loadFirebaseConfig(): FirebaseAppletConfig | null {
   };
 }
 
-let firebaseAvailable = true;
+// O adaptador legado não é exposto pela API da demonstração.
+class FirestoreFailure extends Error {
+  constructor(readonly status: number) {
+    super('Falha na operação do Firestore.');
+  }
+}
 
-function markFirestoreUnavailable(operation: string, error: unknown): void {
-  firebaseAvailable = false;
-  console.warn(
-    `[storage] Firestore ${operation} indisponível; usando armazenamento JSON local.`,
-    error instanceof Error ? error.message : String(error)
-  );
+const offlineOwners = new WeakMap<StorageContext, string>();
+
+function handleFirestoreFailure(ctx: StorageContext, error: unknown) {
+  if (!(error instanceof FirestoreFailure) || error.status !== 503) throw error;
+  offlineOwners.set(ctx, 'offline_' + crypto.randomUUID());
+}
+
+function localOwner(ctx: StorageContext) {
+  if (ctx.firebaseIdToken === undefined) return ctx.userId;
+  const id = offlineOwners.get(ctx);
+  if (!id) throw new Error('Contexto externo sem acesso ao armazenamento local.');
+  return id;
 }
 
 export interface StorageContext {
@@ -127,14 +138,24 @@ function decodeFsDoc<T>(docObj: { fields?: Record<string, FsValue> }): T {
   return out as T;
 }
 
-// ---------- Local Session-Isolated JSON File Store (Honest Fallback when unauthenticated) ----------
+export class StorageLimitError extends Error {}
+const maxBytes = 8 * 1024 * 1024;
+export const sessionSeconds = 24 * 60 * 60;
+
 interface JsonStoreSchema {
+  sessions: { userId: string; expires: number }[];
   disposalPlans: DisposalPlan[];
   agentActions: AgentActionRecord[];
 }
 
 function getStorePaths(): { dataDir: string; storeFile: string } {
   const dataDir = path.resolve(process.env.BORARECIFE_DATA_DIR || path.resolve(process.cwd(), '.data'));
+  for (const root of ['public', 'dist', 'src/assets']) {
+    const relative = path.relative(path.resolve(root), dataDir);
+    if (!relative || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))) {
+      throw new Error('Diretório de dados dentro dos arquivos públicos.');
+    }
+  }
   return { dataDir, storeFile: path.resolve(dataDir, 'bora-recife-store.json') };
 }
 
@@ -144,11 +165,13 @@ function readJsonStore(): JsonStoreSchema {
     throw new Error('Invalid local store path.');
   }
   if (!fs.existsSync(storeFile)) {
-    return { disposalPlans: [], agentActions: [] };
+    return { sessions: [], disposalPlans: [], agentActions: [] };
   }
 
+  if (fs.statSync(storeFile).size > maxBytes) throw new StorageLimitError('Arquivo local acima de 8 MiB.');
   const parsed = JSON.parse(fs.readFileSync(storeFile, 'utf-8')) as Partial<JsonStoreSchema>;
   return {
+    sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
     disposalPlans: Array.isArray(parsed.disposalPlans) ? parsed.disposalPlans : [],
     agentActions: Array.isArray(parsed.agentActions) ? parsed.agentActions : [],
   };
@@ -160,11 +183,38 @@ function writeJsonStore(data: JsonStoreSchema): void {
     throw new Error('Invalid local store path.');
   }
   if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   }
   const tmpFile = path.resolve(dataDir, `bora-recife-store.${process.pid}.tmp`);
-  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
+  const json = JSON.stringify(data);
+  if (Buffer.byteLength(json) > maxBytes) throw new StorageLimitError('Limite de 8 MiB de armazenamento local.');
+  fs.writeFileSync(tmpFile, json, { mode: 0o600 });
   fs.renameSync(tmpFile, storeFile);
+}
+
+function sessionOwner(token: string) {
+  return 'demo_' + crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function findSession(token: string): StorageContext | null {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  const userId = sessionOwner(token);
+  return readJsonStore().sessions.some(s => s.userId === userId && s.expires > Date.now()) ? { userId } : null;
+}
+
+export function createSession() {
+  const store = readJsonStore();
+  const now = Date.now();
+  const expired = new Set(store.sessions.filter(s => s.expires <= now).map(s => s.userId));
+  store.sessions = store.sessions.filter(s => s.expires > now);
+  if (store.sessions.length >= 64) throw new StorageLimitError('Limite de sessões locais atingido.');
+  store.disposalPlans = store.disposalPlans.filter(p => !expired.has(p.userId));
+  store.agentActions = store.agentActions.filter(a => !expired.has(a.userId));
+  const token = crypto.randomBytes(32).toString('base64url');
+  const userId = sessionOwner(token);
+  store.sessions.push({ userId, expires: now + sessionSeconds * 1000 });
+  writeJsonStore(store);
+  return { token, userId };
 }
 
 export function sanitizeId(prefix: string): string {
@@ -244,8 +294,7 @@ async function firestoreCommitWrite(
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Firestore write failed (${res.status}): ${text.slice(0, 300)}`);
+    throw new FirestoreFailure(res.status);
   }
 }
 
@@ -279,8 +328,7 @@ async function firestoreRunUserQuery<T>(
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Firestore query failed (${res.status}): ${text.slice(0, 300)}`);
+    throw new FirestoreFailure(res.status);
   }
 
   const rows = (await res.json()) as Array<{ document?: { fields?: Record<string, FsValue> } }>;
@@ -301,8 +349,7 @@ async function firestoreGetDoc<T>(
   });
   if (res.status === 404) return null;
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Firestore get failed (${res.status}): ${text.slice(0, 300)}`);
+    throw new FirestoreFailure(res.status);
   }
   const docObj = (await res.json()) as { fields?: Record<string, FsValue> };
   return decodeFsDoc<T>(docObj);
@@ -311,7 +358,7 @@ async function firestoreGetDoc<T>(
 // ---------- Public Repository API ----------
 export function getStorageProviderLabel(ctx: StorageContext): string {
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+  if (cfg && ctx.firebaseIdToken && !offlineOwners.has(ctx)) {
     return 'Firebase Firestore';
   }
   return 'Arquivo local (JSON)';
@@ -319,7 +366,7 @@ export function getStorageProviderLabel(ctx: StorageContext): string {
 
 export async function listUserPlans(ctx: StorageContext): Promise<DisposalPlan[]> {
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+  if (cfg && ctx.firebaseIdToken && !offlineOwners.has(ctx)) {
     try {
       const plans = await firestoreRunUserQuery<DisposalPlan>(
         cfg,
@@ -332,13 +379,14 @@ export async function listUserPlans(ctx: StorageContext): Promise<DisposalPlan[]
         .map((p) => ({ ...p, storageProvider: 'Firebase Firestore' }))
         .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
     } catch (error) {
-      markFirestoreUnavailable('listagem de planos', error);
+      handleFirestoreFailure(ctx, error);
     }
   }
 
+  const owner = localOwner(ctx);
   const store = readJsonStore();
   return store.disposalPlans
-    .filter((p) => p.userId === ctx.userId)
+    .filter((p) => p.userId === owner)
     .map((p) => ({ ...p, storageProvider: getStorageProviderLabel(ctx) }))
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 }
@@ -348,7 +396,7 @@ export async function getUserPlan(
   planId?: string
 ): Promise<DisposalPlan | null> {
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+  if (cfg && ctx.firebaseIdToken && !offlineOwners.has(ctx)) {
     try {
       if (planId && /^[a-zA-Z0-9_-]{4,128}$/.test(planId)) {
         const doc = await firestoreGetDoc<DisposalPlan>(cfg, ctx.firebaseIdToken, 'disposalPlans', planId);
@@ -360,7 +408,7 @@ export async function getUserPlan(
       const all = await listUserPlans(ctx);
       return all.find((p) => p.status !== 'COMPLETED_SELF_DECLARED') || all[0] || null;
     } catch (error) {
-      markFirestoreUnavailable('consulta de plano', error);
+      handleFirestoreFailure(ctx, error);
     }
   }
 
@@ -394,7 +442,7 @@ export async function createUserPlan(
   }
 
   const now = new Date().toISOString();
-  const planId = sanitizeId('BORA');
+  const planId = sanitizeId('DEST');
   const tasks: DisposalTask[] = (
     params.tasks.length > 0
       ? params.tasks
@@ -446,7 +494,7 @@ export async function createUserPlan(
   };
 
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+  if (cfg && ctx.firebaseIdToken && !offlineOwners.has(ctx)) {
     const payload: Record<string, unknown> = { ...cleanPlan };
     delete payload.storageProvider;
     try {
@@ -460,11 +508,15 @@ export async function createUserPlan(
       );
       return { ...cleanPlan, storageProvider: 'Firebase Firestore' };
     } catch (error) {
-      markFirestoreUnavailable('gravação de plano', error);
+      handleFirestoreFailure(ctx, error);
     }
   }
 
   const store = readJsonStore();
+  cleanPlan.userId = localOwner(ctx);
+  if (store.disposalPlans.filter(p => p.userId === cleanPlan.userId).length >= 25) {
+    throw new StorageLimitError('Limite de 25 planos nesta sessão.');
+  }
   store.disposalPlans.unshift(cleanPlan);
   writeJsonStore(store);
   return { ...cleanPlan, storageProvider: getStorageProviderLabel(ctx) };
@@ -478,7 +530,7 @@ export async function updateUserPlan(
   if (!existing) {
     throw new Error(`Plano "${params.planId}" não encontrado para este cidadão.`);
   }
-  if (existing.userId !== ctx.userId) {
+  if (existing.userId !== (offlineOwners.get(ctx) ?? ctx.userId)) {
     throw new Error('Acesso negado ao plano informado.');
   }
   if (existing.status === 'COMPLETED_SELF_DECLARED') {
@@ -530,7 +582,7 @@ export async function updateUserPlan(
   };
 
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+  if (cfg && ctx.firebaseIdToken && !offlineOwners.has(ctx)) {
     const payload: Record<string, unknown> = { ...updatedPlan };
     delete payload.storageProvider;
     const serverTimestamps =
@@ -555,17 +607,14 @@ export async function updateUserPlan(
         previousDestinationName: existing.destination.name,
       };
     } catch (error) {
-      markFirestoreUnavailable('atualização de plano', error);
+      handleFirestoreFailure(ctx, error);
     }
   }
 
   const store = readJsonStore();
-  const idx = store.disposalPlans.findIndex((p) => p.id === existing.id && p.userId === ctx.userId);
-  if (idx >= 0) {
-    store.disposalPlans[idx] = updatedPlan;
-  } else {
-    store.disposalPlans.unshift(updatedPlan);
-  }
+  const idx = store.disposalPlans.findIndex((p) => p.id === existing.id && p.userId === localOwner(ctx));
+  if (idx < 0) throw new Error('Plano não encontrado.');
+  store.disposalPlans[idx] = updatedPlan;
   writeJsonStore(store);
 
   return {
@@ -582,7 +631,7 @@ export async function toggleUserPlanTask(
   taskId: string
 ): Promise<DisposalPlan> {
   const existing = await getUserPlan(ctx, planId);
-  if (!existing || existing.userId !== ctx.userId) {
+  if (!existing || existing.userId !== (offlineOwners.get(ctx) ?? ctx.userId)) {
     throw new Error('Plano não encontrado.');
   }
   if (existing.status === 'COMPLETED_SELF_DECLARED') {
@@ -596,7 +645,7 @@ export async function toggleUserPlanTask(
   const updated: DisposalPlan = { ...existing, tasks: nextTasks, updatedAt: now };
 
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+  if (cfg && ctx.firebaseIdToken && !offlineOwners.has(ctx)) {
     const payload: Record<string, unknown> = { ...updated };
     delete payload.storageProvider;
     try {
@@ -611,17 +660,14 @@ export async function toggleUserPlanTask(
       );
       return { ...updated, storageProvider: 'Firebase Firestore' };
     } catch (error) {
-      markFirestoreUnavailable('atualização de tarefa', error);
+      handleFirestoreFailure(ctx, error);
     }
   }
 
   const store = readJsonStore();
-  const idx = store.disposalPlans.findIndex((p) => p.id === existing.id && p.userId === ctx.userId);
-  if (idx >= 0) {
-    store.disposalPlans[idx] = updated;
-  } else {
-    store.disposalPlans.unshift(updated);
-  }
+  const idx = store.disposalPlans.findIndex((p) => p.id === existing.id && p.userId === localOwner(ctx));
+  if (idx < 0) throw new Error('Plano não encontrado.');
+  store.disposalPlans[idx] = updated;
   writeJsonStore(store);
   return { ...updated, storageProvider: getStorageProviderLabel(ctx) };
 }
@@ -650,7 +696,7 @@ export async function logAgentAction(
   };
 
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+  if (cfg && ctx.firebaseIdToken && !offlineOwners.has(ctx)) {
     try {
       await firestoreCommitWrite(
         cfg,
@@ -662,20 +708,22 @@ export async function logAgentAction(
       );
       return record;
     } catch (err) {
-      markFirestoreUnavailable('gravação de ação', err);
+      handleFirestoreFailure(ctx, err);
     }
   }
 
   const store = readJsonStore();
+  record.userId = localOwner(ctx);
   store.agentActions.unshift(record);
-  store.agentActions = store.agentActions.slice(0, 300);
+  let count = 0;
+  store.agentActions = store.agentActions.filter(a => a.userId !== record.userId || ++count <= 60);
   writeJsonStore(store);
   return record;
 }
 
 export async function listUserAgentActions(ctx: StorageContext): Promise<AgentActionRecord[]> {
   const cfg = loadFirebaseConfig();
-  if (cfg && ctx.firebaseIdToken && firebaseAvailable) {
+  if (cfg && ctx.firebaseIdToken && !offlineOwners.has(ctx)) {
     try {
       const actions = await firestoreRunUserQuery<AgentActionRecord>(
         cfg,
@@ -686,13 +734,14 @@ export async function listUserAgentActions(ctx: StorageContext): Promise<AgentAc
       );
       return actions.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
     } catch (error) {
-      markFirestoreUnavailable('listagem de ações', error);
+      handleFirestoreFailure(ctx, error);
     }
   }
 
+  const owner = localOwner(ctx);
   const store = readJsonStore();
   return store.agentActions
-    .filter((a) => a.userId === ctx.userId)
+    .filter((a) => a.userId === owner)
     .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
     .slice(0, 60);
 }

@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
-import { Activity, LogIn, LogOut, RotateCcw, Truck, Waves } from 'lucide-react';
+import { Activity, RotateCcw, Truck, Waves } from 'lucide-react';
 import { AgentActivityPanel } from './components/AgentActivityPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ImpactView } from './components/ImpactView';
@@ -21,20 +19,11 @@ import {
   togglePlanTaskApi,
 } from './lib/api';
 import {
-  auth,
-  db,
-  isFirebaseConfigured,
-  signInWithGoogle,
-  signOutUser,
-} from './lib/firebase';
-import {
   AgentProvider,
   AgentActionRecord,
-  CATEGORY_LABELS,
   DisposalOptionsResult,
   DisposalPlan,
   EcoStationLocation,
-  MaterialCategory,
   StrategyDiff,
   UrbanImpactMetrics,
 } from './types/bora';
@@ -52,57 +41,6 @@ const EMPTY_IMPACT: UrbanImpactMetrics = {
   storageProvider: 'Carregando...',
 };
 
-function computeClientImpact(
-  plans: DisposalPlan[],
-  storageProvider: string
-): UrbanImpactMetrics {
-  const confirmed = plans.filter((p) => p.status === 'COMPLETED_SELF_DECLARED');
-  const active = plans.filter((p) => p.status !== 'COMPLETED_SELF_DECLARED');
-  const replanned = plans.filter((p) => p.version > 1 || p.status === 'REPLANNED');
-  const completedEstimatedVolumeM3 = Number(
-    confirmed.reduce((acc, p) => acc + (Number(p.estimatedVolumeM3) || 0), 0).toFixed(2)
-  );
-
-  const catMap = new Map<string, number>();
-  const nbMap = new Map<string, number>();
-  for (const plan of plans) {
-    const nb = (plan.neighborhood || 'Recife').trim();
-    nbMap.set(nb, (nbMap.get(nb) || 0) + 1);
-    for (const mat of plan.materials || []) {
-      const cat = mat.category || 'desconhecido';
-      catMap.set(cat, (catMap.get(cat) || 0) + 1);
-    }
-  }
-
-  return {
-    totalPlansRegistered: plans.length,
-    confirmedDisposals: confirmed.length,
-    completedEstimatedVolumeM3,
-    activePlansCount: active.length,
-    replannedCount: replanned.length,
-    byCategory: Array.from(catMap.entries())
-      .map(([category, count]) => ({
-        category,
-        label: CATEGORY_LABELS[category as MaterialCategory] || category,
-        count,
-      }))
-      .sort((a, b) => b.count - a.count),
-    byNeighborhood: Array.from(nbMap.entries())
-      .map(([neighborhood, count]) => ({ neighborhood, count }))
-      .sort((a, b) => b.count - a.count),
-    storageProvider,
-  };
-}
-
-function normalizeFirestoreTimestamp(val: unknown): string {
-  if (!val) return '';
-  if (typeof val === 'string') return val;
-  if (typeof val === 'object' && val !== null && 'toDate' in val && typeof (val as { toDate: () => Date }).toDate === 'function') {
-    return (val as { toDate: () => Date }).toDate().toISOString();
-  }
-  return String(val);
-}
-
 function DestinaeApp() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('inicio');
   const [circular, setCircular] = useState(loadCircular);
@@ -111,6 +49,9 @@ function DestinaeApp() {
   const circularTab = activeTab === 'doacoes' || activeTab === 'logistica';
 
   function updateCircular(state: CircularState, restore = false) {
+    if (state.donations.length > 50 || state.demands.length > 50) {
+      throw new Error('A demonstração aceita até 50 doações e 50 demandas.');
+    }
     const saved = saveCircular(state, restore ? undefined : circular.state);
     setCircular({ state, warning: saved ? '' : 'Não foi possível salvar todas as alterações neste navegador.' });
     if (restore) setResetCount(count => count + 1);
@@ -126,9 +67,6 @@ function DestinaeApp() {
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [authBusy, setAuthBusy] = useState(false);
   const [agentProvider, setAgentProvider] = useState<AgentProvider>('local');
 
   const [plans, setPlans] = useState<DisposalPlan[]>([]);
@@ -142,26 +80,10 @@ function DestinaeApp() {
   const [agentReply, setAgentReply] = useState('');
   const [lastOptions, setLastOptions] = useState<DisposalOptionsResult | null>(null);
   const [strategyDiff, setStrategyDiff] = useState<StrategyDiff | null>(null);
-  const [history, setHistory] = useState<Array<{ role: 'user' | 'model'; text: string }>>([]);
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mobileActivityOpen, setMobileActivityOpen] = useState(false);
 
-  // Firebase Auth listener
-  useEffect(() => {
-    if (!auth) {
-      setAuthReady(true);
-      return;
-    }
-    const unsub = onAuthStateChanged(auth, (current) => {
-      setUser(current);
-      setAuthReady(true);
-    });
-    return unsub;
-  }, []);
-
-  // Load initial state from backend (loads Ecoestações + user/session plans)
   const loadState = useCallback(async () => {
     try {
       const state = await fetchInitialState();
@@ -180,119 +102,13 @@ function DestinaeApp() {
         return state.plans[0] || null;
       });
     } catch (err) {
-      console.error('Erro ao carregar estado inicial:', err);
+      setError(err instanceof Error ? err.message : 'Não foi possível carregar os planos.');
     }
   }, []);
 
   useEffect(() => {
-    if (!authReady) return;
     void loadState();
-  }, [authReady, user?.uid, loadState]);
-
-  // Real-time Firestore listener when user is authenticated with Firebase Auth
-  const uid = user?.uid;
-  useEffect(() => {
-    if (!authReady || !uid || !isFirebaseConfigured || !db) return;
-
-    const plansQuery = query(
-      collection(db, 'disposalPlans'),
-      where('userId', '==', uid),
-      limit(50)
-    );
-    const unsubPlans = onSnapshot(
-      plansQuery,
-      (snapshot) => {
-        const synced: DisposalPlan[] = snapshot.docs
-          .map((d) => {
-            const raw = d.data();
-            return {
-              ...(raw as DisposalPlan),
-              id: d.id,
-              createdAt: normalizeFirestoreTimestamp(raw.createdAt),
-              updatedAt: normalizeFirestoreTimestamp(raw.updatedAt),
-              completedAt: raw.completedAt ? normalizeFirestoreTimestamp(raw.completedAt) : null,
-              storageProvider: 'Firebase Firestore',
-            };
-          })
-          .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-
-        setPlans(synced);
-        setStorageProvider('Firebase Firestore');
-        setImpact(computeClientImpact(synced, 'Firebase Firestore'));
-        setActivePlan((prev) => {
-          if (prev) {
-            return synced.find((p) => p.id === prev.id) || synced[0] || null;
-          }
-          return synced[0] || null;
-        });
-      },
-      (err) => {
-        console.warn('Firestore de planos indisponível; mantendo armazenamento local.', err);
-        setStorageProvider('Arquivo local (JSON)');
-        void loadState();
-      }
-    );
-
-    const actionsQuery = query(
-      collection(db, 'agentActions'),
-      where('userId', '==', uid),
-      limit(60)
-    );
-    const unsubActions = onSnapshot(
-      actionsQuery,
-      (snapshot) => {
-        const syncedActions: AgentActionRecord[] = snapshot.docs
-          .map((d) => {
-            const raw = d.data();
-            return {
-              ...(raw as AgentActionRecord),
-              id: d.id,
-              timestamp: normalizeFirestoreTimestamp(raw.timestamp),
-            };
-          })
-          .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
-        setActions(syncedActions);
-      },
-      (err) => {
-        console.warn('Firestore de ações indisponível; mantendo armazenamento local.', err);
-        setStorageProvider('Arquivo local (JSON)');
-        void loadState();
-      }
-    );
-
-    return () => {
-      unsubPlans();
-      unsubActions();
-    };
-  }, [authReady, uid]);
-
-  const handleSignIn = async () => {
-    setAuthBusy(true);
-    setError(null);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Não foi possível concluir o login Google.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setError(msg);
-      }
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    setAuthBusy(true);
-    try {
-      await signOutUser();
-      setActivePlan(null);
-      setAgentReply('');
-      setStrategyDiff(null);
-      setHistory([]);
-    } finally {
-      setAuthBusy(false);
-    }
-  };
+  }, [loadState]);
 
   const handleIntakeSubmit = async (data: IntakeSubmitData) => {
     setLoading(true);
@@ -302,7 +118,6 @@ function DestinaeApp() {
     try {
       const res = await sendAgentMessage({
         ...data,
-        history,
       });
       setAgentReply(res.reply);
       setActivePlan(res.activePlan);
@@ -314,11 +129,6 @@ function DestinaeApp() {
       setAgentProvider(res.agentProvider);
       setDataSource(res.dataSource);
       setImpact(res.impact);
-      setHistory((prev) => [
-        ...prev.slice(-4),
-        { role: 'user', text: data.message },
-        { role: 'model', text: res.reply },
-      ]);
       setActiveTab('solucao');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
@@ -336,7 +146,6 @@ function DestinaeApp() {
       const res = await sendAgentMessage({
         message,
         activePlanId: planId,
-        history,
       });
       setAgentReply(res.reply);
       setActivePlan(res.activePlan);
@@ -348,11 +157,6 @@ function DestinaeApp() {
       setAgentProvider(res.agentProvider);
       setDataSource(res.dataSource);
       setImpact(res.impact);
-      setHistory((prev) => [
-        ...prev.slice(-4),
-        { role: 'user', text: message },
-        { role: 'model', text: res.reply },
-      ]);
       setActiveTab('solucao');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
@@ -443,32 +247,6 @@ function DestinaeApp() {
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {user ? (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                disabled={authBusy}
-                title={`Conectado como ${user.email || user.displayName} (Firebase Firestore)`}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 text-[#0B2545] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span className="max-w-[120px] truncate">
-                  {user.displayName?.split(' ')[0] || 'Conta Google'}
-                </span>
-                <LogOut className="w-3.5 h-3.5 text-slate-500" />
-              </button>
-            ) : isFirebaseConfigured ? (
-              <button
-                type="button"
-                onClick={handleSignIn}
-                disabled={authBusy}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[#0B2545] text-white hover:bg-[#133B66] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                Entrar com Google
-              </button>
-            ) : null}
-          </div>
         </div>
 
         <nav

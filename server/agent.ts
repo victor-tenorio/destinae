@@ -608,7 +608,7 @@ function localPlanTasks(strategy: DisposalStrategy): Array<{
   ];
 }
 
-async function runLocalAgentTurn(
+export async function runLocalAgentTurn(
   ctx: StorageContext,
   payload: AgentRequestPayload
 ): Promise<AgentTurnResponse> {
