@@ -311,14 +311,14 @@ function getGenAIClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error(
-      'GEMINI_API_KEY não configurada no servidor. Verifique a variável de ambiente no painel Secrets do AI Studio.'
+      'GEMINI_API_KEY não configurada no servidor. Defina a variável de ambiente antes de iniciar a integração.'
     );
   }
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
-        'User-Agent': 'aistudio-build',
+        'User-Agent': 'Destinae',
       },
     },
   });
@@ -784,7 +784,7 @@ function formatReadableGeminiError(err: unknown): string {
     return 'Limite temporário de requisições da API Gemini atingido. Aguarde um instante e tente novamente.';
   }
   if (raw.includes('403') || raw.includes('PERMISSION_DENIED') || raw.includes('API_KEY_INVALID')) {
-    return 'Chave da API Gemini inválida ou sem permissão. Verifique em Settings > Secrets.';
+    return 'Chave da API Gemini inválida ou sem permissão. Verifique a configuração da integração.';
   }
   return raw.slice(0, 300);
 }
