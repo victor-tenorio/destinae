@@ -35,6 +35,6 @@ export function distanceLabel(km: number) {
   return km.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' km';
 }
 
-export const field = 'block w-full min-w-0 mt-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-river-900 focus:outline-mangrove-600';
-export const primary = 'inline-flex justify-center items-center gap-2 rounded-xl bg-river-900 px-4 py-3 text-sm font-semibold text-white hover:bg-river-800';
-export const secondary = 'inline-flex justify-center items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-river-900 hover:bg-slate-50';
+export const field = 'field';
+export const primary = 'primary';
+export const secondary = 'secondary';

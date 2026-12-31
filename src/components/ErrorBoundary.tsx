@@ -29,22 +29,13 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#F6F8FA] flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-            <div className="flex items-center gap-3 text-[#0B2545]">
-              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-              <h2 className="text-lg font-semibold">Ops! Algo saiu do esperado</h2>
-            </div>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Não foi possível renderizar esta tela. Você pode recarregar para continuar usando o Destinaê.
-            </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl bg-[#0B2545] text-white hover:bg-[#133B66] transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              Recarregar aplicação
+        <div className="min-h-screen flex items-center justify-center p-4">
+          <div className="surface pad stack max-w-lg" role="alert">
+            <AlertTriangle />
+            <h2>Não foi possível abrir esta tela</h2>
+            <p>Recarregue a página para voltar ao Destinaê.</p>
+            <button className="primary" onClick={() => window.location.reload()}>
+              <RotateCcw size={16} />Recarregar
             </button>
           </div>
         </div>
