@@ -10,6 +10,34 @@ Protótipo de economia circular e logística urbana para o Recife, iniciado no h
 - Comparação e rateio de custos de transporte.
 - Orientação de descarte com regras municipais, consulta a ecoestações e acompanhamento dos planos.
 
+## Capturas da interface
+
+Capturas da demonstração local com dados fictícios.
+
+### Descarte
+
+Descrição dos materiais, volume e condições de transporte.
+
+![Tela de descarte do Destinaê](docs/images/descarte-overview.png)
+
+### Solução
+
+Recomendação de destino, orientação e acompanhamento do plano.
+
+![Recomendação de entrega em Ecoestação](docs/images/solucao-ecoestacao.png)
+
+### Doações e demandas
+
+Catálogo, filtros e correspondências entre ofertas e necessidades.
+
+![Catálogo de doações e demandas](docs/images/doacoes-demandas.png)
+
+### Logística compartilhada
+
+Comparação de fretes, rateio e viagens planejadas. No cenário apresentado, a economia estimada é de 43,02%.
+
+![Simulação de logística compartilhada](docs/images/logistica-compartilhada.png)
+
 ## Execução local
 
 Requisitos: Node.js 24 e npm.
