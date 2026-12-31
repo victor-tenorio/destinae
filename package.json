@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit && eslint .",
-    "test": "node --import tsx --test server/recifeRules.test.ts server/agent.test.ts server/storage.test.ts"
+    "test": "node scripts/test.mjs"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

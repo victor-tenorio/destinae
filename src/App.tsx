@@ -8,6 +8,9 @@ import { ImpactView } from './components/ImpactView';
 import { IntakeSubmitData, IntakeView } from './components/IntakeView';
 import { PlansView } from './components/PlansView';
 import { SolutionView } from './components/SolutionView';
+import { LogisticsView } from './components/logistics/LogisticsView';
+import { circularDemo, demoVehicle } from './lib/circularDemo';
+import { deliveryRequests } from './lib/logistics/planner';
 import {
   completePlanApi,
   fetchInitialState,
@@ -33,7 +36,9 @@ import {
   UrbanImpactMetrics,
 } from './types/bora';
 
-type ActiveTab = 'inicio' | 'solucao' | 'descartes' | 'impacto';
+type ActiveTab = 'inicio' | 'solucao' | 'descartes' | 'impacto' | 'logistica';
+
+const demoRequests = deliveryRequests(circularDemo.donations);
 
 const EMPTY_IMPACT: UrbanImpactMetrics = {
   totalPlansRegistered: 0,
@@ -370,6 +375,7 @@ function BoraRecifeApp() {
     { id: 'inicio', label: 'Início' },
     { id: 'solucao', label: 'Solução' },
     { id: 'descartes', label: 'Meus descartes' },
+    { id: 'logistica', label: 'Logística' },
     { id: 'impacto', label: 'Impacto' },
   ];
 
@@ -394,7 +400,7 @@ function BoraRecifeApp() {
           {/* Zone 2: Clean single-line text nav links */}
           <nav
             aria-label="Navegação principal"
-            className="hidden md:flex items-center gap-6 text-sm font-medium"
+            className="hidden lg:flex items-center gap-6 text-sm font-medium"
           >
             {navItems.map((item) => {
               const active = activeTab === item.id;
@@ -448,7 +454,7 @@ function BoraRecifeApp() {
         {/* Mobile navigation row */}
         <nav
           aria-label="Navegação mobile"
-          className="md:hidden border-t border-slate-100 px-4 flex items-center justify-between gap-2 overflow-x-auto"
+          className="lg:hidden border-t border-slate-100 px-4 flex items-center justify-between gap-3 overflow-x-auto"
         >
           {navItems.map((item) => {
             const active = activeTab === item.id;
@@ -486,8 +492,10 @@ function BoraRecifeApp() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
+        <div className={activeTab === 'logistica' ? '' : 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start'}>
           <div className="min-w-0">
+            {activeTab === 'logistica' && <LogisticsView requests={demoRequests} vehicle={demoVehicle} />}
+
             {activeTab === 'inicio' && (
               <IntakeView
                 loading={loading}
@@ -532,10 +540,11 @@ function BoraRecifeApp() {
             {activeTab === 'impacto' && <ImpactView impact={impact} />}
           </div>
 
-          {/* Persistent Desktop Transparency Rail: BORA em ação */}
-          <div className="hidden xl:block sticky top-24">
-            <AgentActivityPanel actions={actions} loading={loading} />
-          </div>
+          {activeTab !== 'logistica' && (
+            <div className="hidden xl:block sticky top-24">
+              <AgentActivityPanel actions={actions} loading={loading} />
+            </div>
+          )}
         </div>
       </main>
 

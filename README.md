@@ -9,8 +9,9 @@ Projeto iniciado durante o hackathon da DevFest Recife 2026, com o nome Bora Rec
 - Registro de tarefas e indicadores de impacto.
 - Modo local baseado em regras, sem chave de API ou autenticação externa.
 - Agente Gemini opcional, com suporte a imagens.
+- Simulação local de transporte individual e compartilhado a partir de reservas fictícias.
 
-Doações, busca de correspondências entre ofertas e demandas e logística compartilhada estão em desenvolvimento. O projeto não realiza agendamentos oficiais, contratações de frete ou pagamentos.
+O cadastro de doações e a busca de correspondências entre ofertas e demandas estão em desenvolvimento. O projeto não realiza agendamentos oficiais, contratações de frete ou pagamentos.
 
 ## Execução local
 
@@ -22,6 +23,24 @@ npm run dev
 ```
 
 Acesse http://localhost:3000 e selecione a demonstração. Por padrão, o servidor utiliza o agente local e armazena os planos em arquivos JSON na pasta `.data/`, separados por sessão. Não é necessário configurar Firebase ou Gemini. A consulta aos dados municipais pode acessar a rede e utiliza uma base local quando a fonte pública está indisponível.
+
+## Simulação de logística
+
+Abra a aba Logística e use Limpar seleção antes de marcar os pedidos de cada cenário. Restaurar exemplos seleciona novamente as cinco reservas. A seleção fica no navegador sob a chave `destinae:logistics:v1`. Desmarcar um pedido recalcula o plano sem cancelar a reserva.
+
+| Pedidos | Viagens planejadas | Fretes individuais | Total planejado | Economia |
+| --- | --- | ---: | ---: | ---: |
+| Mesa de jantar | 1 individual | R$ 24,16 | R$ 24,16 | R$ 0,00 |
+| Mesa de jantar e Quatro cadeiras | 1 compartilhada | R$ 46,15 | R$ 26,95 | R$ 19,20 |
+| Todos | 1 compartilhada e 1 individual | R$ 129,30 | R$ 73,68 | R$ 55,62 |
+
+No segundo cenário, a viagem sai da Boa Vista, passa pelo Derby e pelo Espinheiro para as retiradas e segue para as entregas em Parnamirim e Casa Forte. As parcelas são R$ 14,11 pela mesa e R$ 12,84 pelas cadeiras. Desmarcar a mesa deixa apenas o frete das cadeiras por R$ 21,99.
+
+O veículo fictício comporta 3 m³. Cada viagem custa R$ 12,00 mais R$ 2,80 por km, da base até a última entrega, sem retorno. A fórmula de Haversine estima a distância entre pontos aproximados, sem considerar ruas, trânsito ou tempo de viagem. O cálculo usa a distância antes do arredondamento de exibição e arredonda o custo de cada viagem em centavos.
+
+O planejador inicia cada grupo pelo primeiro pedido pendente e acrescenta o pedido que mais reduz o custo, até quatro por viagem. A busca examina sequências viáveis de retirada e entrega e descarta caminhos que já atingiram a menor distância encontrada para o grupo. O agrupamento depende da ordem de entrada e não garante o menor custo global. Pedidos sem ganho ficam individuais. Objetos acima da capacidade ficam fora dos dois totais.
+
+O rateio usa a proporção dos custos individuais. Os centavos restantes vão para as maiores frações, com desempate pela ordem de inclusão no grupo.
 
 ## Configuração opcional
 
@@ -46,7 +65,7 @@ npm run lint
 npm run build
 ```
 
-Use `npm ci` para instalar as versões registradas em `package-lock.json`. Há avisos de compatibilidade de dependências a revisar.
+O comando `npm test` inclui arquivos `.test.ts` e `.test.tsx` em `server/` e `src/`, inclusive os testes de logística e os de doações quando disponíveis. Use `npm ci` para instalar as versões registradas em `package-lock.json`. Há avisos de compatibilidade de dependências a revisar.
 
 ## Estrutura
 
