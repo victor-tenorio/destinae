@@ -1,6 +1,8 @@
 # Destinaê
 
-Protótipo de economia circular e logística urbana para o Recife, iniciado no hackathon da DevFest Recife 2026. O projeto reúne alternativas de reaproveitamento, transporte compartilhado e descarte de resíduos em uma mesma aplicação.
+O Destinaê é uma plataforma de economia circular e logística urbana voltada ao Recife. Integra doações, planejamento de transporte compartilhado, otimização de custos e orientação para o descarte responsável de resíduos.
+
+O projeto surgiu durante o hackathon da DevFest Recife 2026 e foi posteriormente ampliado com novos módulos e funcionalidades.
 
 ## Funcionalidades
 
