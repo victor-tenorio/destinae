@@ -38,7 +38,7 @@ function Neighborhood({ label }: { label: string }) {
 function RegistrationFields({ offer }: { offer: boolean }) {
   return (
     <>
-      <p className="text-slate-600 font-normal">Use apenas dados fictícios. Não inclua nomes reais, contatos ou endereços.</p>
+      <p className="meta font-normal">Use apenas dados fictícios. Não inclua nomes reais, contatos ou endereços.</p>
       <label>{offer ? 'Título do objeto' : 'Objeto necessário'}
         <input className={field} name="title" required pattern=".*\S.*" maxLength={80}
           placeholder={offer ? 'Ex. Mesa dobrável' : 'Ex. Mesa para biblioteca'} />
@@ -65,7 +65,7 @@ function RegistrationFields({ offer }: { offer: boolean }) {
         </>
       ) : (
         <label className="flex gap-2 items-center">
-          <input name="repair" type="checkbox" className="size-4 accent-mangrove-700" />
+          <input name="repair" type="checkbox" className="size-4 accent-accent" />
           Aceito objetos que precisam de reparos
         </label>
       )}
@@ -82,8 +82,8 @@ function ReservationFields({ state, donation, initialId }: {
   const selected = matches.find(match => match.demand.id === demandId);
   return (
     <>
-      <div className="space-y-1 font-normal text-slate-600">
-        <p className="whitespace-pre-wrap text-river-900">{donation.description}</p>
+      <div className="space-y-1 font-normal meta">
+        <p className="whitespace-pre-wrap text-ink">{donation.description}</p>
         <p>{categories[donation.category]} · {conditions[donation.condition]}</p>
         <p>{donation.pickup.neighborhood} · {donation.volumeM3.toLocaleString('pt-BR')} m³</p>
       </div>
@@ -108,13 +108,13 @@ function ReservationFields({ state, donation, initialId }: {
       )}
       <fieldset className="space-y-2">
         <legend className="mb-2">Forma de retirada</legend>
-        <label className="flex items-center gap-2">
+        <label className="row min-h-10">
           <input type="radio" name="method" value="self" defaultChecked /> Retirada por conta própria
         </label>
-        <label className="flex items-center gap-2">
+        <label className="row min-h-10">
           <input type="radio" name="method" value="transport" /> Transporte
         </label>
-        <p className="font-normal text-slate-600">O transporte é uma simulação, sem contratação de frete.</p>
+        <p className="font-normal meta">O transporte é uma simulação, sem contratação de frete.</p>
       </fieldset>
     </>
   );
@@ -175,12 +175,12 @@ export function DonationDialog({ action, state, onClose, onSave }: DialogProps) 
 
   return (
     <dialog ref={ref} aria-labelledby="donation-dialog-title" onCancel={onClose}
-      className="m-auto w-[min(30rem,92vw)] max-h-[90dvh] rounded-2xl p-5 text-river-900 backdrop:bg-river-950/50">
+      className="pad">
       <div className="mb-4 flex items-start justify-between gap-2">
         <h3 id="donation-dialog-title" className="text-xl font-bold wrap-anywhere">
           {donation?.title ?? labels[action.kind]}
         </h3>
-        <button type="button" aria-label="Fechar" className="p-1" onClick={onClose}><X size={20} /></button>
+        <button type="button" aria-label="Fechar" className="secondary close" onClick={onClose}><X size={20} /></button>
       </div>
       <form className="flex flex-col gap-4 text-sm font-semibold wrap-anywhere" onSubmit={submit}>
         {(action.kind === 'donation' || action.kind === 'demand') && <RegistrationFields offer={action.kind === 'donation'} />}
@@ -189,7 +189,7 @@ export function DonationDialog({ action, state, onClose, onSave }: DialogProps) 
         )}
         {action.kind === 'collect' && <p>O objeto já foi retirado? A retirada encerra a reserva e não pode ser desfeita.</p>}
         {action.kind === 'cancel' && <p>O objeto ficará disponível novamente e a demanda vinculada, se houver, será reaberta.</p>}
-        {error && <p role="alert" className="text-red-700">{error}</p>}
+        {error && <p role="alert">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button className={secondary} type="button" onClick={onClose}>Voltar</button>
           <button className={primary} type="submit">{labels[action.kind]}</button>

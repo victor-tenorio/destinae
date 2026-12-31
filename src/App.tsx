@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, RotateCcw, Truck, Waves } from 'lucide-react';
+import { ArrowRight, ChartNoAxesColumn, ClipboardList, HandHeart, MapPin, Menu, RotateCcw, Route, Trash2, X } from 'lucide-react';
+import { BrandMark } from './components/BrandMark';
 import { AgentActivityPanel } from './components/AgentActivityPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ImpactView } from './components/ImpactView';
@@ -64,8 +65,10 @@ function DestinaeApp() {
   }
 
   function navigate(tab: ActiveTab) {
+    setMenuOpen(false);
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'instant' });
+    requestAnimationFrame(() => document.querySelector('main')?.focus({ preventScroll: true }));
   }
   const [agentProvider, setAgentProvider] = useState<AgentProvider>('local');
 
@@ -82,8 +85,9 @@ function DestinaeApp() {
   const [strategyDiff, setStrategyDiff] = useState<StrategyDiff | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [mobileActivityOpen, setMobileActivityOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
+  const [initializing, setInitializing] = useState(true);
   const loadState = useCallback(async () => {
     try {
       const state = await fetchInitialState();
@@ -103,6 +107,8 @@ function DestinaeApp() {
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível carregar os planos.');
+    } finally {
+      setInitializing(false);
     }
   }, []);
 
@@ -120,7 +126,9 @@ function DestinaeApp() {
         ...data,
       });
       setAgentReply(res.reply);
-      setActivePlan(res.activePlan);
+      // Uma consulta incompleta pode devolver o último plano da sessão.
+      const previous = plans.some(p => p.id === res.activePlan?.id);
+      setActivePlan(previous ? null : res.activePlan);
       setPlans(res.allPlans);
       setActions(res.actions);
       setLastOptions(res.lastOptions);
@@ -129,8 +137,7 @@ function DestinaeApp() {
       setAgentProvider(res.agentProvider);
       setDataSource(res.dataSource);
       setImpact(res.impact);
-      setActiveTab('solucao');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      navigate('solucao');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao consultar o agente Destinaê.');
     } finally {
@@ -157,8 +164,7 @@ function DestinaeApp() {
       setAgentProvider(res.agentProvider);
       setDataSource(res.dataSource);
       setImpact(res.impact);
-      setActiveTab('solucao');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      navigate('solucao');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao replanejar com o agente Destinaê.');
     } finally {
@@ -182,6 +188,11 @@ function DestinaeApp() {
     setError(null);
     try {
       const res = await completePlanApi(planId);
+      if (activePlan?.id !== planId) {
+        setStrategyDiff(null);
+        setLastOptions(null);
+        setAgentReply('');
+      }
       setActivePlan(res.plan);
       setPlans(res.allPlans);
       setActions(res.actions);
@@ -193,179 +204,121 @@ function DestinaeApp() {
 
   const handleSelectPlan = (plan: DisposalPlan) => {
     setActivePlan(plan);
-    setStrategyDiff(null);
-    setActiveTab('solucao');
+    if (activePlan?.id !== plan.id) {
+      setStrategyDiff(null);
+      setLastOptions(null);
+      setAgentReply('');
+    }
+    navigate('solucao');
   };
 
-  const navItems: Array<{ id: ActiveTab; label: string }> = [
-    { id: 'inicio', label: 'Descarte' },
-    { id: 'doacoes', label: 'Doações' },
-    { id: 'logistica', label: 'Logística' },
-    { id: 'solucao', label: 'Solução' },
-    { id: 'descartes', label: 'Meus descartes' },
-    { id: 'impacto', label: 'Impacto' },
-  ];
+  const navItems = [
+    { id: 'inicio', label: 'Descarte', icon: Trash2 },
+    { id: 'doacoes', label: 'Doações', icon: HandHeart },
+    { id: 'logistica', label: 'Logística', icon: Route },
+    { id: 'descartes', label: 'Meus descartes', icon: ClipboardList },
+    { id: 'impacto', label: 'Impacto', icon: ChartNoAxesColumn },
+  ] as const;
+  const current = activeTab === 'solucao' ? 'inicio' : activeTab;
 
   return (
-    <div className="min-h-screen bg-[#F6F8FA] text-[#0B1F33] flex flex-col">
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
-          <button
-            type="button"
-            onClick={() => navigate('inicio')}
-            className="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight text-[#0B2545] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Waves className="w-5 h-5 text-[#166534] shrink-0" />
-            <span>Destinaê</span>
+    <div className="site" onKeyDown={event => {
+      if (menuOpen && event.key === 'Escape') {
+        setMenuOpen(false);
+        document.getElementById('menu-toggle')?.focus();
+      }
+    }}>
+      <header className="site-header">
+        <div className="shell masthead">
+          <button className="brand" onClick={() => navigate('inicio')} aria-label="Destinaê, início">
+            <BrandMark size={36} />Destinaê
           </button>
-          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-900 sm:px-2.5 sm:text-[10px]">
-            Demo · {agentProvider === 'local' ? 'Local' : 'Gemini'}
-          </span>
-
-          <nav
-            aria-label="Navegação principal"
-            className="hidden lg:flex items-center gap-4 xl:gap-6 text-sm font-medium"
-          >
-            {navItems.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => navigate(item.id)}
-                  className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'border-[#0B2545] text-[#0B2545] font-semibold'
-                      : 'border-transparent text-slate-600 hover:text-[#0B2545]'
-                  }`}
-                >
-                  {item.label}
-                  {item.id === 'descartes' && plans.length > 0 ? ` (${plans.length})` : ''}
-                </button>
-              );
-            })}
-          </nav>
-
-        </div>
-
-        <nav
-          aria-label="Navegação mobile"
-          className="lg:hidden border-t border-slate-100 px-2 grid grid-cols-3 sm:grid-cols-6"
-        >
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => navigate(item.id)}
-                className={`py-2.5 text-xs border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'border-[#0B2545] text-[#0B2545] font-semibold'
-                    : 'border-transparent text-slate-600'
-                }`}
-              >
-                {item.label}
+          <span className="demo">Demonstração</span>
+          <button id="menu-toggle" className="menu-toggle" onClick={() => setMenuOpen(!menuOpen)}
+            aria-expanded={menuOpen} aria-controls="nav" aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}>
+            {menuOpen ? <X /> : <Menu />}
+          </button>
+          <nav id="nav" aria-label="Navegação principal" className={menuOpen ? 'expanded' : ''}>
+            {navItems.map(({ id, label, icon: Icon }) => (
+              <button key={id} onClick={() => navigate(id)} aria-current={current === id ? 'page' : undefined}>
+                <Icon size={18} />{label}
               </button>
-            );
-          })}
-        </nav>
+            ))}
+          </nav>
+        </div>
       </header>
 
-      <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        {!circularTab && (
-          <button type="button" aria-expanded={mobileActivityOpen} onClick={() => setMobileActivityOpen(v => !v)}
-            className="xl:hidden mb-4 inline-flex items-center gap-2 text-sm font-medium text-mangrove-700 cursor-pointer">
-            <Activity size={16} /> Atividade do descarte ({actions.length})
-          </button>
+      <main tabIndex={-1} className={circularTab ? 'shell wide' : 'shell reading'}>
+        {circular.warning && circularTab && <p role="alert">{circular.warning}</p>}
+        {activeTab === 'doacoes' && (
+          <DonationsView key={resetCount} state={circular.state} onChange={updateCircular} />
         )}
-        {!circularTab && mobileActivityOpen && (
-          <div className="xl:hidden mb-6">
-            <AgentActivityPanel actions={actions} loading={loading} />
-          </div>
+        {activeTab === 'logistica' && (
+          <LogisticsView key={resetCount} requests={requests} vehicle={demoVehicle} />
         )}
 
-        <div className={circularTab ? 'mx-auto max-w-6xl' : 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start'}>
-          <div className="min-w-0">
-            {circularTab && (
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 text-sm">
-                <button type="button" onClick={() => navigate(activeTab === 'doacoes' ? 'logistica' : 'doacoes')}
-                  className="inline-flex items-center gap-2 py-1 font-semibold text-mangrove-700 cursor-pointer hover:underline">
-                  <Truck size={17} />
-                  {activeTab === 'doacoes' ? `Ver pedidos de transporte (${requests.length})` : 'Ver doações e reservas'}
-                </button>
-                <button type="button" onClick={restoreExamples}
-                  className="inline-flex items-center gap-2 py-1 text-slate-600 cursor-pointer hover:underline">
-                  <RotateCcw size={15} /> Restaurar exemplos
-                </button>
-                {circular.warning && <p role="alert" className="w-full text-amber-800">{circular.warning}</p>}
-              </div>
-            )}
-            {activeTab === 'doacoes' && (
-              <DonationsView key={resetCount} state={circular.state} onChange={updateCircular} />
-            )}
-            {activeTab === 'logistica' && (
-              <LogisticsView key={resetCount} requests={requests} vehicle={demoVehicle} />
-            )}
+        {activeTab === 'inicio' && (
+          <IntakeView
+            loading={loading || initializing}
+            error={error}
+            onSolution={activePlan || agentReply ? () => navigate('solucao') : undefined}
+            ecoStations={ecoStations}
+            dataSource={dataSource}
+            agentProvider={agentProvider}
+            onSubmit={handleIntakeSubmit}
+          />
+        )}
 
-            {activeTab === 'inicio' && (
-              <IntakeView
-                loading={loading}
-                error={error}
-                ecoStations={ecoStations}
-                dataSource={dataSource}
-                storageProvider={storageProvider}
-                agentProvider={agentProvider}
-                onSubmit={handleIntakeSubmit}
-              />
-            )}
+        {activeTab === 'solucao' && (
+          <SolutionView
+            key={activePlan ? `${activePlan.id}-${activePlan.version}` : undefined}
+            plan={activePlan}
+            actions={actions}
+            agentReply={agentReply}
+            lastOptions={lastOptions}
+            strategyDiff={strategyDiff}
+            dataSource={dataSource}
+            storageProvider={storageProvider}
+            loading={loading || initializing}
+            error={error}
+            onReplan={handleReplan}
+            onToggleTask={handleToggleTask}
+            onConfirmComplete={handleConfirmComplete}
+            onGoToIntake={() => navigate('inicio')}
+          />
+        )}
 
-            {activeTab === 'solucao' && (
-              <SolutionView
-                plan={activePlan}
-                agentReply={agentReply}
-                lastOptions={lastOptions}
-                strategyDiff={strategyDiff}
-                dataSource={dataSource}
-                storageProvider={storageProvider}
-                loading={loading}
-                error={error}
-                onReplan={handleReplan}
-                onToggleTask={handleToggleTask}
-                onConfirmComplete={handleConfirmComplete}
-                onGoToIntake={() => setActiveTab('inicio')}
-              />
-            )}
+        {activeTab === 'descartes' && (
+          <PlansView
+            plans={plans}
+            error={error}
+            loading={loading || initializing}
+            onSelectPlan={handleSelectPlan}
+            onReplan={handleReplan}
+            onConfirmComplete={handleConfirmComplete}
+            onGoToIntake={() => navigate('inicio')}
+          />
+        )}
 
-            {activeTab === 'descartes' && (
-              <PlansView
-                plans={plans}
-                storageProvider={storageProvider}
-                loading={loading}
-                onSelectPlan={handleSelectPlan}
-                onReplan={handleReplan}
-                onConfirmComplete={handleConfirmComplete}
-                onGoToIntake={() => setActiveTab('inicio')}
-              />
-            )}
+        {activeTab === 'impacto' && <ImpactView impact={impact} />}
 
-            {activeTab === 'impacto' && <ImpactView impact={impact} />}
+        {circularTab ? (
+          <div className="row spread utilities">
+            <button className="link" onClick={() => navigate(activeTab === 'doacoes' ? 'logistica' : 'doacoes')}>
+              {activeTab === 'doacoes' ? `Ver pedidos de transporte (${requests.length})` : 'Ver doações e reservas'}
+              <ArrowRight size={16} />
+            </button>
+            <button className="quiet" onClick={restoreExamples}><RotateCcw size={15} />Restaurar exemplos</button>
           </div>
-
-          {!circularTab && (
-            <div className="hidden xl:block sticky top-24">
-              <AgentActivityPanel actions={actions} loading={loading} />
-            </div>
-          )}
-        </div>
+        ) : activeTab !== 'solucao' && (
+          <AgentActivityPanel key={activeTab} actions={actions} loading={loading} storageProvider={storageProvider} dataSource={dataSource} />
+        )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white mt-auto">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <span>Destinaê · Demonstração local de economia circular no Recife</span>
-          <span>Dados de descarte da EMLURB e do Portal Conecta Recife</span>
+      <footer>
+        <div className="shell row spread">
+          <span className="row"><MapPin size={15} />Recife, PE</span>
+          <span>Projeto independente com dados públicos da EMLURB e do Conecta Recife.</span>
         </div>
       </footer>
     </div>
