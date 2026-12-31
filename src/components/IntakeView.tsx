@@ -195,13 +195,13 @@ export const IntakeView: React.FC<IntakeViewProps> = ({
 
         <div className="relative max-w-2xl space-y-2.5">
           <p className="text-xs font-medium text-[#A3E635] tracking-wide">
-            From waste to action. · ODS 11 e ODS 12
+            Destinaê · Recife
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight leading-tight text-white">
-            Transformando resíduos em soluções para Recife.
+            Descarte de resíduos
           </h1>
           <p className="text-sm sm:text-[15px] text-slate-200 leading-relaxed max-w-xl">
-            Mostre o que deseja descartar. O RECAP encontra a melhor solução e organiza tudo para você.
+            Descreva os resíduos para consultar as opções de descarte. Para objetos reutilizáveis, acesse Doações e simule o transporte em Logística.
           </p>
         </div>
       </section>
@@ -211,7 +211,7 @@ export const IntakeView: React.FC<IntakeViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
             <h2 className="font-display text-lg font-semibold text-[#0B2545]">
-              Descreva ou fotografe seus resíduos
+              {agentProvider === 'gemini' ? 'Descreva ou fotografe seus resíduos' : 'Descreva seus resíduos'}
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
               Escreva livremente como preferir — os campos abaixo são opcionais para agilizar a verificação das regras do Recife.
@@ -412,7 +412,7 @@ export const IntakeView: React.FC<IntakeViewProps> = ({
                 {loading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    RECAP analisando e executando ferramentas...
+                    Consultando as opções de descarte...
                   </>
                 ) : (
                   <>
@@ -536,7 +536,7 @@ export const IntakeView: React.FC<IntakeViewProps> = ({
 
       {/* Independent Initiative Disclaimer */}
       <p className="text-xs text-slate-500 leading-relaxed">
-        O RECAP é uma iniciativa independente de inovação urbana que utiliza dados públicos abertos do Recife. Não somos um aplicativo oficial da Prefeitura do Recife e não emitimos protocolos municipais.
+        O Destinaê utiliza dados públicos do Recife. O projeto é independente da Prefeitura e não emite protocolos municipais.
       </p>
     </div>
   );

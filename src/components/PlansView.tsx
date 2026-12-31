@@ -297,7 +297,7 @@ export const PlansView: React.FC<PlansViewProps> = ({
                       htmlFor={`replan-${plan.id}`}
                       className="block text-xs font-semibold text-[#0B2545]"
                     >
-                      Informe o imprevisto para replanejamento real com o agente RECAP:
+                      Informe o que mudou para atualizar o plano.
                     </label>
                     <textarea
                       id={`replan-${plan.id}`}

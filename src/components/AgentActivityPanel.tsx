@@ -57,26 +57,26 @@ export const AgentActivityPanel: React.FC<AgentActivityPanelProps> = ({
 }) => {
   return (
     <aside
-      aria-label="Painel de transparência RECAP em ação"
+      aria-label="Atividade do descarte"
       className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4"
     >
       <div className="pb-3 border-b border-slate-100">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-base font-bold text-[#0B2545]">
-            RECAP em ação
+            Atividade do descarte
           </h2>
           <span className="font-mono text-xs text-slate-500 tabular-nums">
             {actions.length} {actions.length === 1 ? 'execução' : 'execuções'}
           </span>
         </div>
         <p className="text-xs text-slate-500 mt-1">
-          Registro real das ferramentas chamadas pelo Gemini no servidor.
+          Consultas e alterações nos planos desta sessão.
         </p>
       </div>
 
       {loading && (
         <div className="rounded-xl bg-[#F6F8FA] border border-slate-200 px-3.5 py-3 text-xs text-[#0B2545] font-medium">
-          Executando ciclo agêntico com Function Calling no backend...
+          Processando solicitação...
         </div>
       )}
 
@@ -86,7 +86,7 @@ export const AgentActivityPanel: React.FC<AgentActivityPanelProps> = ({
             Nenhuma ferramenta executada ainda.
           </p>
           <p className="text-xs text-slate-500 leading-relaxed">
-            Envie uma demanda para acompanhar em tempo real a consulta às regras do Recife e a persistência do plano.
+            Descreva os resíduos para consultar as regras do Recife e registrar um plano.
           </p>
         </div>
       ) : (

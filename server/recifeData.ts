@@ -237,7 +237,7 @@ export function parseOndeDescartarCsv(csvText: string): CkanLocationRow[] {
 function isAllowedRecifeUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false;
     const host = parsed.hostname.toLowerCase();
     return host === 'dados.recife.pe.gov.br' || host.endsWith('.recife.pe.gov.br');
   } catch {
@@ -257,6 +257,24 @@ export function clearRecifeDataCache(): void {
   datasetCache = null;
 }
 
+async function readDataset(response: Response) {
+  if (!response.body) throw new Error('Resposta vazia');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > 2 * 1024 * 1024) {
+      await reader.cancel();
+      throw new Error('Base municipal acima do limite de 2 MiB');
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 export async function getRecifeEcoStationsData(
   customFetch: typeof fetch = fetch,
   bypassCache = false
@@ -268,20 +286,17 @@ export async function getRecifeEcoStationsData(
   const fetchedAt = new Date().toISOString();
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-
     const metaRes = await customFetch(OFFICIAL_RECIFE_URLS.ckanApi, {
-      signal: controller.signal,
+      signal: AbortSignal.timeout(5000),
+      redirect: 'error',
       headers: { Accept: 'application/json' },
     });
-    clearTimeout(timeout);
 
     if (!metaRes.ok) {
       throw new Error(`CKAN HTTP ${metaRes.status}`);
     }
 
-    const metaJson = (await metaRes.json()) as {
+    const metaJson = JSON.parse(await readDataset(metaRes)) as {
       success?: boolean;
       result?: {
         resources?: Array<{
@@ -306,16 +321,13 @@ export async function getRecifeEcoStationsData(
       throw new Error('Recurso CSV "Onde Descartar" não localizado ou domínio fora de recife.pe.gov.br');
     }
 
-    const csvController = new AbortController();
-    const csvTimeout = setTimeout(() => csvController.abort(), 5000);
-    const csvRes = await customFetch(targetResource.url, { signal: csvController.signal });
-    clearTimeout(csvTimeout);
+    const csvRes = await customFetch(targetResource.url, { signal: AbortSignal.timeout(5000), redirect: 'error' });
 
     if (!csvRes.ok) {
       throw new Error(`Download CSV HTTP ${csvRes.status}`);
     }
 
-    const csvText = await csvRes.text();
+    const csvText = await readDataset(csvRes);
     const parsedRows = parseOndeDescartarCsv(csvText);
 
     // Enrich verified Conecta Recife Ecoestações with any reliable CKAN ecoestation entries without inventing coordinates
@@ -369,7 +381,7 @@ export async function getRecifeEcoStationsData(
     datasetCache = { data: result, expiresAt: Date.now() + CACHE_TTL_MS };
     return result;
   } catch (err) {
-    const reason = err instanceof Error ? err.message : 'erro de conexão';
+    const reason = err instanceof Error && err.message === 'ECONNREFUSED' ? 'ECONNREFUSED' : 'fonte indisponível';
     const fallbackResult: RecifeDatasetResult = {
       ecoStations: VERIFIED_CONECTA_ECO_STATIONS.map((s) => ({ ...s })),
       ckanRowsCount: 0,
