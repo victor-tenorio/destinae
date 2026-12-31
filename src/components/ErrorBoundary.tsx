@@ -23,7 +23,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error) {
-    console.error('RECAP ErrorBoundary:', error);
+    console.error('Destinaê ErrorBoundary:', error);
   }
 
   render() {
@@ -36,7 +36,7 @@ export class ErrorBoundary extends React.Component<
               <h2 className="text-lg font-semibold">Ops! Algo saiu do esperado</h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Não foi possível renderizar esta tela. Você pode recarregar para continuar usando o RECAP.
+              Não foi possível renderizar esta tela. Você pode recarregar para continuar usando o Destinaê.
             </p>
             <button
               type="button"

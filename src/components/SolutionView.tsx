@@ -45,7 +45,7 @@ function getStatusLabel(status: DisposalPlan['status']): string {
     return 'Concluído (autodeclaração do cidadão)';
   }
   if (status === 'REPLANNED') {
-    return 'Replanejado pelo agente RECAP';
+    return 'Replanejado pelo agente Destinaê';
   }
   return 'Ativo';
 }
@@ -166,14 +166,14 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
           Nenhuma solução gerada ainda
         </h2>
         <p className="text-sm text-slate-600 max-w-md mx-auto">
-          Descreva os resíduos ou experimente o cenário de demonstração na tela inicial para que o RECAP consulte as regras oficiais do Recife e crie seu plano.
+          Na aba Descarte, descreva os resíduos ou use o exemplo para consultar as regras do Recife e criar seu plano.
         </p>
         <button
           type="button"
           onClick={onGoToIntake}
           className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold rounded-xl bg-[#A3E635] text-[#0B2545] hover:bg-[#8FD41E] transition-colors cursor-pointer"
         >
-          Ir para Início
+          Ir para Descarte
           <ArrowRight className="w-4 h-4" />
         </button>
       </section>
@@ -281,7 +281,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-100">
               <div className="space-y-1">
                 <p className="text-xs font-medium text-[#166534]">
-                  Estratégia recomendada pelo agente RECAP
+                  Estratégia recomendada pelo agente Destinaê
                 </p>
                 <h2 className="font-display text-2xl font-bold text-[#0B2545]">
                   {STRATEGY_LABELS[plan.strategy]}
@@ -363,7 +363,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                     </a>
                   </div>
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    Importante: o RECAP não realiza agendamento automático na Prefeitura. Conclua a solicitação diretamente no portal oficial da EMLURB ou pela Central 156 para receber seu protocolo municipal.
+                    O Destinaê não realiza agendamento automático na Prefeitura. Conclua a solicitação diretamente no portal oficial da EMLURB ou pela Central 156 para receber seu protocolo municipal.
                   </p>
                 </div>
               )}
@@ -390,7 +390,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
             {/* Agent Response (Formatted safely without raw markdown) */}
             {agentReply && (
               <div className="rounded-xl bg-[#F6F8FA] border border-slate-200/80 p-4">
-                <p className="text-xs font-semibold text-[#166534] mb-2">Orientação detalhada do RECAP</p>
+                <p className="text-xs font-semibold text-[#166534] mb-2">Orientação detalhada do Destinaê</p>
                 <FormattedAgentMessage text={agentReply} />
               </div>
             )}
@@ -611,7 +611,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                       htmlFor="bora-replan-input"
                       className="block text-xs font-semibold text-[#0B2545]"
                     >
-                      Conte ao RECAP o que mudou para que ele reavalie e atualize seu plano:
+                      Descreva o que mudou para atualizar seu plano.
                     </label>
                     <textarea
                       id="bora-replan-input"
@@ -631,11 +631,11 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                         {loading ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            Replanejando com Gemini...
+                            Atualizando o plano...
                           </>
                         ) : (
                           <>
-                            Enviar atualização ao RECAP
+                            Enviar atualização
                             <ArrowRight className="w-4 h-4" />
                           </>
                         )}
@@ -660,7 +660,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                     Descarte concluído por autodeclaração do cidadão.
                   </p>
                   <p className="mt-0.5 text-emerald-900/80">
-                    Registro interno do RECAP (não representa comprovação ou verificação oficial da Prefeitura do Recife).
+                    Registro interno do Destinaê (não representa comprovação ou verificação oficial da Prefeitura do Recife).
                   </p>
                 </div>
               </div>
@@ -671,7 +671,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
           <div className="space-y-4">
             <div className="flex items-center gap-2 text-[#0B2545]">
               <ShieldAlert className="w-5 h-5 text-amber-600" />
-              <h2 className="font-display text-xl font-semibold">Orientação do agente RECAP</h2>
+              <h2 className="font-display text-xl font-semibold">Orientação do agente Destinaê</h2>
             </div>
             <div className="rounded-xl bg-[#F6F8FA] border border-slate-200 p-4">
               <FormattedAgentMessage text={agentReply} />

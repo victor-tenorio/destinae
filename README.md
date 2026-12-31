@@ -1,32 +1,46 @@
 # Destinaê
 
-Projeto iniciado durante o hackathon da DevFest Recife 2026, com o nome Bora Recife. A primeira versão orienta o descarte de resíduos urbanos a partir de regras municipais e dados públicos do Recife. A próxima etapa é incluir alternativas de reaproveitamento, doação e transporte compartilhado.
+O Destinaê é um protótipo de economia circular iniciado durante o hackathon da DevFest Recife 2026. A demonstração reúne doações, demandas, simulação de transporte e orientação sobre descarte de resíduos no Recife.
 
-## Estado atual
+## Funcionalidades
 
-- Consulta de pontos de descarte e regras municipais.
-- Criação, atualização e acompanhamento de planos de descarte.
-- Registro de tarefas e indicadores de impacto.
-- Modo local baseado em regras, sem chave de API ou autenticação externa.
-- Agente Gemini opcional, com suporte a imagens.
-- Simulação local de transporte individual e compartilhado a partir de reservas fictícias.
+- Cadastro de doações e demandas, pesquisa no catálogo e filtros por categoria e conservação.
+- Correspondências por categoria, aceitação de reparos e distância aproximada entre bairros.
+- Reservas avulsas ou vinculadas a demandas, cancelamento e confirmação de retirada.
+- Simulação de viagens individuais e compartilhadas, com sequência de paradas, carga, parcelas e economia.
+- Consulta das regras e dos pontos de descarte, criação e revisão de planos, tarefas e indicadores de descarte.
 
-O cadastro de doações e a busca de correspondências entre ofertas e demandas estão em desenvolvimento. O projeto não realiza agendamentos oficiais, contratações de frete ou pagamentos.
+Use apenas dados fictícios. O projeto não realiza agendamentos oficiais, contratações de frete ou pagamentos.
 
 ## Execução local
 
-Requisitos: Node.js 20.19+ ou 22.12+ e npm.
+Use Node.js 20.19+ ou 22.12+ e npm.
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Acesse http://localhost:3000 e selecione a demonstração. Por padrão, o servidor utiliza o agente local e armazena os planos em arquivos JSON na pasta `.data/`, separados por sessão. Não é necessário configurar Firebase ou Gemini. A consulta aos dados municipais pode acessar a rede e utiliza uma base local quando a fonte pública está indisponível.
+Acesse http://localhost:3000. A demonstração funciona sem credenciais, Firebase ou Gemini. Por padrão, o servidor usa regras locais e armazena os planos de descarte em arquivos JSON na pasta `.data/`, separados por sessão. A consulta aos dados municipais pode acessar a rede e utiliza uma base local quando a fonte pública está indisponível.
+
+## Doações e transporte
+
+Os exemplos iniciais incluem três doações disponíveis, duas demandas abertas e seis reservas. Cinco reservas solicitam transporte e uma prevê retirada própria.
+
+1. Em Doações, abra Nova doação. Cadastre um liquidificador em Eletrodomésticos, pronto para uso, com volume de 0,04 m³ e retirada nas Graças. Informe uma descrição fictícia.
+2. Em Nova demanda, peça um liquidificador da mesma categoria com destino em Casa Forte.
+3. Em Correspondências, confira o par, selecione Revisar e reservar, marque Transporte e confirme. A compatibilidade considera a categoria e a condição do objeto. Confira o título e a descrição antes de reservar.
+4. Em Logística, os seis pedidos formam duas viagens. Com todos selecionados, o total estimado é de R$ 85,40, contra R$ 153,22 em viagens individuais.
+5. Em Doações, abra Reservas e cancele a reserva do liquidificador. A oferta e a demanda voltam a ficar disponíveis. A logística volta a cinco pedidos.
+6. Repita a reserva com retirada por conta própria. Nenhum pedido de transporte será criado. Confirmar retirada encerra a reserva, registra a conclusão e atende a demanda vinculada. Se a reserva tiver transporte, a confirmação também remove o pedido do planejamento.
+
+Doações e demandas compartilham um `CircularState` salvo em `destinae:circular:v1` no armazenamento local do navegador. A seleção dos pedidos fica em `destinae:logistics:v1`. Os pedidos, as rotas e os custos são derivados das reservas ativas. Os dados não são sincronizados entre dispositivos.
+
+Se o estado salvo for inválido, a interface exibe um aviso e carrega os exemplos. Se a gravação estiver bloqueada, as mudanças podem ser perdidas ao recarregar. Em Doações ou Logística, Restaurar exemplos solicita confirmação e substitui os cadastros, as reservas e a seleção de transporte. Os planos de descarte são preservados.
 
 ## Simulação de logística
 
-Abra a aba Logística e use Limpar seleção antes de marcar os pedidos de cada cenário. Restaurar exemplos seleciona novamente as cinco reservas. A seleção fica no navegador sob a chave `destinae:logistics:v1`. Desmarcar um pedido recalcula o plano sem cancelar a reserva.
+Com os exemplos iniciais, abra Logística e use Limpar seleção antes de marcar os pedidos de cada cenário. Desmarcar um pedido recalcula o plano sem cancelar a reserva. Selecionar todos volta a incluir os pedidos compatíveis com o veículo.
 
 | Pedidos | Viagens planejadas | Fretes individuais | Total planejado | Economia |
 | --- | --- | ---: | ---: | ---: |
@@ -44,7 +58,7 @@ O rateio usa a proporção dos custos individuais. Os centavos restantes vão pa
 
 ## Configuração opcional
 
-O servidor lê as variáveis do processo; arquivos `.env` não são carregados automaticamente. Não inclua credenciais no repositório.
+O servidor lê as variáveis do processo. Arquivos `.env` não são carregados automaticamente. Não inclua credenciais no repositório.
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
@@ -65,14 +79,14 @@ npm run lint
 npm run build
 ```
 
-O comando `npm test` inclui arquivos `.test.ts` e `.test.tsx` em `server/` e `src/`, inclusive os testes de logística e os de doações quando disponíveis. Use `npm ci` para instalar as versões registradas em `package-lock.json`. Há avisos de compatibilidade de dependências a revisar.
+O comando `npm test` inclui arquivos `.test.ts` e `.test.tsx` em `server/` e `src/`. A suíte cobre descarte, correspondências, reservas, logística, persistência e integração entre os módulos. Use `npm ci` para instalar as versões registradas em `package-lock.json`. Há avisos de compatibilidade de dependências a revisar.
 
 ## Estrutura
 
 - `src/`: interface React e tipos compartilhados.
 - `server/`: agente, regras de descarte, dados municipais e persistência.
 - `server.ts`: servidor Express e rotas HTTP.
-- `docs/mvp.md`: escopo e divisão do próximo ciclo de desenvolvimento.
+- `docs/mvp.md` registra o escopo e a divisão original de responsabilidades.
 
 ## Limitações
 

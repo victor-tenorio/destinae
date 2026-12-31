@@ -7,7 +7,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Identificador interno único do plano no BORA RECIFE.",
+          "description": "Identificador interno único do plano no Destinaê.",
           "minLength": 4,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"

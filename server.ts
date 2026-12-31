@@ -133,7 +133,7 @@ async function startServer() {
 
     const body = req.body as Partial<AgentRequestPayload>;
     if (!body || typeof body.message !== 'string' || body.message.trim().length < 2) {
-      res.status(400).json({ error: 'Descreva os materiais ou o imprevisto para o agente RECAP.' });
+      res.status(400).json({ error: 'Descreva os materiais ou o imprevisto para o agente Destinaê.' });
       return;
     }
 
@@ -172,7 +172,7 @@ async function startServer() {
       const impact = computeUrbanImpact(result.allPlans, result.storageProvider);
       res.status(200).json({ ...result, impact });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Erro ao executar o agente RECAP';
+      const message = err instanceof Error ? err.message : 'Erro ao executar o agente Destinaê';
       console.error('[POST /api/agent] Error:', message);
       res.status(502).json({ error: message });
     }
@@ -321,11 +321,11 @@ async function startServer() {
   }
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(`RECAP server running at http://0.0.0.0:${port} (${isProd ? 'production' : 'development'})`);
+    console.log(`Destinaê server running at http://0.0.0.0:${port} (${isProd ? 'production' : 'development'})`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start RECAP server:', err);
+  console.error('Failed to start Destinaê server:', err);
   process.exit(1);
 });

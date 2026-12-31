@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
-import { Activity, LogIn, LogOut, Waves } from 'lucide-react';
+import { Activity, LogIn, LogOut, RotateCcw, Truck, Waves } from 'lucide-react';
 import { AgentActivityPanel } from './components/AgentActivityPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ImpactView } from './components/ImpactView';
@@ -9,7 +9,10 @@ import { IntakeSubmitData, IntakeView } from './components/IntakeView';
 import { PlansView } from './components/PlansView';
 import { SolutionView } from './components/SolutionView';
 import { LogisticsView } from './components/logistics/LogisticsView';
+import { DonationsView } from './components/donations/DonationsView';
+import type { CircularState } from './types/circular';
 import { circularDemo, demoVehicle } from './lib/circularDemo';
+import { loadCircular, saveCircular } from './lib/circularStorage';
 import { deliveryRequests } from './lib/logistics/planner';
 import {
   completePlanApi,
@@ -36,9 +39,7 @@ import {
   UrbanImpactMetrics,
 } from './types/bora';
 
-type ActiveTab = 'inicio' | 'solucao' | 'descartes' | 'impacto' | 'logistica';
-
-const demoRequests = deliveryRequests(circularDemo.donations);
+type ActiveTab = 'inicio' | 'solucao' | 'descartes' | 'impacto' | 'doacoes' | 'logistica';
 
 const EMPTY_IMPACT: UrbanImpactMetrics = {
   totalPlansRegistered: 0,
@@ -102,8 +103,29 @@ function normalizeFirestoreTimestamp(val: unknown): string {
   return String(val);
 }
 
-function BoraRecifeApp() {
+function DestinaeApp() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('inicio');
+  const [circular, setCircular] = useState(loadCircular);
+  const [resetCount, setResetCount] = useState(0);
+  const requests = useMemo(() => deliveryRequests(circular.state.donations), [circular.state.donations]);
+  const circularTab = activeTab === 'doacoes' || activeTab === 'logistica';
+
+  function updateCircular(state: CircularState, restore = false) {
+    const saved = saveCircular(state, restore ? undefined : circular.state);
+    setCircular({ state, warning: saved ? '' : 'Não foi possível salvar todas as alterações neste navegador.' });
+    if (restore) setResetCount(count => count + 1);
+  }
+
+  function restoreExamples() {
+    if (window.confirm('Substituir doações, demandas, reservas e seleção de transporte pelos exemplos iniciais? Os planos de descarte serão mantidos.')) {
+      updateCircular(circularDemo, true);
+    }
+  }
+
+  function navigate(tab: ActiveTab) {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -300,7 +322,7 @@ function BoraRecifeApp() {
       setActiveTab('solucao');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao consultar o agente RECAP.');
+      setError(err instanceof Error ? err.message : 'Erro ao consultar o agente Destinaê.');
     } finally {
       setLoading(false);
     }
@@ -334,7 +356,7 @@ function BoraRecifeApp() {
       setActiveTab('solucao');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao replanejar com o agente RECAP.');
+      setError(err instanceof Error ? err.message : 'Erro ao replanejar com o agente Destinaê.');
     } finally {
       setLoading(false);
     }
@@ -372,35 +394,33 @@ function BoraRecifeApp() {
   };
 
   const navItems: Array<{ id: ActiveTab; label: string }> = [
-    { id: 'inicio', label: 'Início' },
+    { id: 'inicio', label: 'Descarte' },
+    { id: 'doacoes', label: 'Doações' },
+    { id: 'logistica', label: 'Logística' },
     { id: 'solucao', label: 'Solução' },
     { id: 'descartes', label: 'Meus descartes' },
-    { id: 'logistica', label: 'Logística' },
     { id: 'impacto', label: 'Impacto' },
   ];
 
   return (
     <div className="min-h-screen bg-[#F6F8FA] text-[#0B1F33] flex flex-col">
-      {/* Strict 3-Zone Top Navigation Bar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
-            onClick={() => setActiveTab('inicio')}
+            onClick={() => navigate('inicio')}
             className="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight text-[#0B2545] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Waves className="w-5 h-5 text-[#166534] shrink-0" />
-            <span>RECAP</span>
+            <span>Destinaê</span>
           </button>
           <span className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-900 sm:px-2.5 sm:text-[10px]">
             Demo · {agentProvider === 'local' ? 'Local' : 'Gemini'}
           </span>
 
-          {/* Zone 2: Clean single-line text nav links */}
           <nav
             aria-label="Navegação principal"
-            className="hidden lg:flex items-center gap-6 text-sm font-medium"
+            className="hidden lg:flex items-center gap-4 xl:gap-6 text-sm font-medium"
           >
             {navItems.map((item) => {
               const active = activeTab === item.id;
@@ -408,7 +428,8 @@ function BoraRecifeApp() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => navigate(item.id)}
                   className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'border-[#0B2545] text-[#0B2545] font-semibold'
@@ -422,7 +443,6 @@ function BoraRecifeApp() {
             })}
           </nav>
 
-          {/* Zone 3: Single Primary Account Action */}
           <div className="flex items-center gap-2 shrink-0">
             {user ? (
               <button
@@ -451,10 +471,9 @@ function BoraRecifeApp() {
           </div>
         </div>
 
-        {/* Mobile navigation row */}
         <nav
           aria-label="Navegação mobile"
-          className="lg:hidden border-t border-slate-100 px-4 flex items-center justify-between gap-3 overflow-x-auto"
+          className="lg:hidden border-t border-slate-100 px-2 grid grid-cols-3 sm:grid-cols-6"
         >
           {navItems.map((item) => {
             const active = activeTab === item.id;
@@ -462,7 +481,8 @@ function BoraRecifeApp() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => navigate(item.id)}
                 className={`py-2.5 text-xs border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'border-[#0B2545] text-[#0B2545] font-semibold'
@@ -473,28 +493,44 @@ function BoraRecifeApp() {
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setMobileActivityOpen((v) => !v)}
-            className="inline-flex items-center gap-1 py-2.5 text-xs font-medium text-[#166534] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Activity className="w-3.5 h-3.5" />
-            RECAP em ação ({actions.length})
-          </button>
         </nav>
       </header>
 
-      {/* Main Workspace */}
       <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        {mobileActivityOpen && (
+        {!circularTab && (
+          <button type="button" aria-expanded={mobileActivityOpen} onClick={() => setMobileActivityOpen(v => !v)}
+            className="xl:hidden mb-4 inline-flex items-center gap-2 text-sm font-medium text-mangrove-700 cursor-pointer">
+            <Activity size={16} /> Atividade do descarte ({actions.length})
+          </button>
+        )}
+        {!circularTab && mobileActivityOpen && (
           <div className="xl:hidden mb-6">
             <AgentActivityPanel actions={actions} loading={loading} />
           </div>
         )}
 
-        <div className={activeTab === 'logistica' ? '' : 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start'}>
+        <div className={circularTab ? 'mx-auto max-w-6xl' : 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start'}>
           <div className="min-w-0">
-            {activeTab === 'logistica' && <LogisticsView requests={demoRequests} vehicle={demoVehicle} />}
+            {circularTab && (
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 text-sm">
+                <button type="button" onClick={() => navigate(activeTab === 'doacoes' ? 'logistica' : 'doacoes')}
+                  className="inline-flex items-center gap-2 py-1 font-semibold text-mangrove-700 cursor-pointer hover:underline">
+                  <Truck size={17} />
+                  {activeTab === 'doacoes' ? `Ver pedidos de transporte (${requests.length})` : 'Ver doações e reservas'}
+                </button>
+                <button type="button" onClick={restoreExamples}
+                  className="inline-flex items-center gap-2 py-1 text-slate-600 cursor-pointer hover:underline">
+                  <RotateCcw size={15} /> Restaurar exemplos
+                </button>
+                {circular.warning && <p role="alert" className="w-full text-amber-800">{circular.warning}</p>}
+              </div>
+            )}
+            {activeTab === 'doacoes' && (
+              <DonationsView key={resetCount} state={circular.state} onChange={updateCircular} />
+            )}
+            {activeTab === 'logistica' && (
+              <LogisticsView key={resetCount} requests={requests} vehicle={demoVehicle} />
+            )}
 
             {activeTab === 'inicio' && (
               <IntakeView
@@ -540,7 +576,7 @@ function BoraRecifeApp() {
             {activeTab === 'impacto' && <ImpactView impact={impact} />}
           </div>
 
-          {activeTab !== 'logistica' && (
+          {!circularTab && (
             <div className="hidden xl:block sticky top-24">
               <AgentActivityPanel actions={actions} loading={loading} />
             </div>
@@ -550,8 +586,8 @@ function BoraRecifeApp() {
 
       <footer className="border-t border-slate-200 bg-white mt-auto">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <span>RECAP — From waste to action. · Transformando resíduos em soluções para Recife.</span>
-          <span>Iniciativa independente utilizando dados públicos da EMLURB e Portal Conecta Recife</span>
+          <span>Destinaê · Demonstração local de economia circular no Recife</span>
+          <span>Dados de descarte da EMLURB e do Portal Conecta Recife</span>
         </div>
       </footer>
     </div>
@@ -561,7 +597,7 @@ function BoraRecifeApp() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <BoraRecifeApp />
+      <DestinaeApp />
     </ErrorBoundary>
   );
 }

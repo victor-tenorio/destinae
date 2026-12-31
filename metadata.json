@@ -1,6 +1,6 @@
 {
-  "name": "BORA RECIFE — Inteligência que transforma a cidade",
-  "description": "Agente inteligente de sustentabilidade urbana com Gemini e Firebase para planejar e adaptar o descarte responsável de resíduos no Recife.",
+  "name": "Destinaê",
+  "description": "Demonstração de doações, transporte compartilhado e descarte no Recife.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

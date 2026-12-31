@@ -13,7 +13,7 @@ export const ImpactView: React.FC<ImpactViewProps> = ({ impact }) => {
           Painel de impacto urbano
         </h2>
         <p className="text-sm text-slate-600">
-          Indicadores internos do RECAP calculados exclusivamente a partir dos registros reais desta conta/sessão ({impact.storageProvider}). Não representam estatísticas oficiais da Prefeitura do Recife.
+          Indicadores de descarte calculados com os registros desta sessão ({impact.storageProvider}). Não representam estatísticas oficiais da Prefeitura do Recife.
         </p>
       </div>
 

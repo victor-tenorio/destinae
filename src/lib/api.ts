@@ -57,7 +57,7 @@ async function parseApiJson<T>(res: Response, fallbackMessage: string): Promise<
       parsed = JSON.parse(rawText);
     } catch {
       const preview = rawText.trim().slice(0, 120);
-      console.error('[RECAP API] Non-JSON response received:', {
+      console.error('[Destinaê API] Non-JSON response received:', {
         url: res.url,
         status: res.status,
         redirected: res.redirected,
@@ -99,7 +99,7 @@ export async function fetchInitialState(): Promise<InitialStatePayload> {
     headers,
     credentials: 'same-origin',
   });
-  return parseApiJson<InitialStatePayload>(res, 'Falha ao carregar estado do RECAP.');
+  return parseApiJson<InitialStatePayload>(res, 'Falha ao carregar estado do Destinaê.');
 }
 
 export interface SendAgentMessageInput {
@@ -129,7 +129,7 @@ export async function sendAgentMessage(
   });
   return parseApiJson<AgentTurnResponse & { impact: UrbanImpactMetrics }>(
     res,
-    'O agente RECAP encontrou um erro ao processar sua solicitação.'
+    'O agente Destinaê encontrou um erro ao processar sua solicitação.'
   );
 }
 

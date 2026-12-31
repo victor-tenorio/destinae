@@ -76,7 +76,7 @@ export function LogisticsView({ requests, vehicle }: LogisticsProps) {
   }
 
   return (
-    <section className="mx-auto max-w-6xl space-y-5 text-river-900">
+    <section className="mx-auto max-w-6xl space-y-5 text-river-900 wrap-anywhere">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold sm:text-3xl">Logística compartilhada</h1>
@@ -84,7 +84,7 @@ export function LogisticsView({ requests, vehicle }: LogisticsProps) {
         </div>
         <button type="button" onClick={() => updateSelection([])}
           className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold hover:bg-slate-50">
-          <RotateCcw size={15} /> Restaurar exemplos
+          <RotateCcw size={15} /> Selecionar todos
         </button>
       </div>
       {!saved && <p role="alert">Não foi possível salvar a seleção neste navegador.</p>}
@@ -115,7 +115,7 @@ export function LogisticsView({ requests, vehicle }: LogisticsProps) {
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-bold"><Boxes size={20} /> Pedidos ({shares.size})</h2>
+            <h2 className="flex items-center gap-2 text-lg font-bold"><Boxes size={20} /> Pedidos ({shares.size} de {requests.length})</h2>
             <button type="button" onClick={() => updateSelection(requests.map(r => r.id))}
               className="cursor-pointer py-2 text-sm font-semibold text-mangrove-700 hover:underline">Limpar seleção</button>
           </div>

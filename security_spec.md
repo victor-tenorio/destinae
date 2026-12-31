@@ -1,4 +1,4 @@
-# BORA RECIFE — Especificação de Segurança do Firestore
+# Destinaê — Especificação de Segurança do Firestore
 
 ## 1. Invariantes de Dados
 
